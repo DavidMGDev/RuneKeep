@@ -18,6 +18,7 @@ import { playSfx } from '@/lib/sfx';
 import { catalogFor, classExpansion, globallyEnabledExpansionIds } from '@/lib/expansions';
 import { type CatalogCard, type CatalogKind } from '@/data/catalog';
 import { featurePages } from '@/data/class-data';
+import { assembleClasses, isClassPage } from '@/lib/custom-class-pages';
 import { ALL_ARMOR, ALL_WEAPONS, type ArmorDef, type WeaponDef } from '@/data/equipment-data';
 import { ALL_LOOT, type LootDef } from '@/data/loot-data';
 import { FORGED_H, FORGED_W, ForgedArmorCard, ForgedCard, ForgedLootCard, ForgedTextCard, ForgedWeaponCard } from '@/features/create/components/forged-card';
@@ -51,7 +52,7 @@ type GalleryItem =
    *  Homebrew corner of its own, so a custom weapon is found by looking under Weapons. */
   /** v0.43.0: `pack` is every installed card, so a chip inherited from a class, a domain or a type
    *  resolves here exactly as it does in the library. See `lib/card-plaque`. */
-  | { type: 'lib'; id: string; label: string; lib: LibraryCard; pack: LibraryCard[] }
+  | { type: 'lib'; id: string; label: string; lib: LibraryCard; pack: LibraryCard[]; /** A homebrew class, folded into one card you page through like a published one (owner, v0.50.8). */ pages?: LibraryCard[] }
   | { type: 'weapon'; id: string; label: string; weapon: WeaponDef }
   | { type: 'armor'; id: string; label: string; armor: ArmorDef }
   | { type: 'loot'; id: string; label: string; loot: LootDef }
@@ -124,6 +125,20 @@ function applyFilters(f: Filters, catalog: CatalogCard[], enabledExp: Set<string
   const equipDim = f.tiers.size > 0;
   // v0.50.6 (owner): a domain also narrows classes and subclasses, to the ones whose class uses it.
   const classHas = (key?: string) => !!key && classInfo(key as Parameters<typeof classInfo>[0])?.domains.some((d) => f.domains.has(d as DomainName));
+  /**
+   * The domains an expansion card answers to (owner, v0.50.8): a domain card its own; a homebrew class's pages, features
+   * and subclasses the domains of the class they belong to, read off that class's card in your expansions, or the
+   * official class's when a pack adds a subclass to one (a Bard's Dancer).
+   */
+  const norm = (x?: string) => (x ?? '').trim().toLowerCase();
+  const libDomains = (c: LibraryCard): string[] => {
+    if (c.contentType === 'domain') return c.domain ? [c.domain] : [];
+    if (c.contentType !== 'class' && c.contentType !== 'subclass' && c.contentType !== 'feature') return [];
+    const name = norm(c.className ?? c.title);
+    const own = library.find((x) => x.contentType === 'class' && x.classSpec?.role !== 'page' && x.classSpec?.domains?.length && (norm(x.title) === name || norm(x.className) === name));
+    if (own) return own.classSpec!.domains;
+    return classInfo(name as Parameters<typeof classInfo>[0])?.domains ?? [];
+  };
   const out: GalleryItem[] = [];
   if (!equipDim && wantSource('official')) {
     for (const c of catalog) {
@@ -178,16 +193,25 @@ function applyFilters(f: Filters, catalog: CatalogCard[], enabledExp: Set<string
        * or a type card is a declaration that nobody ever holds. They are authored, edited and read in
        * the pack's own gallery, which is where they belong.
        */
-      if (isTemplateCard(c)) continue;
+      if (isTemplateCard(c) || isClassPage(c)) continue;
       const k = libItemKind(c);
       if (!wantKind(k)) continue;
       if (f.tiers.size) {
         const t = c.weapon?.tier ?? c.armor?.tier;
         if (t == null || !f.tiers.has(t)) continue;
       } else if (equipDim) continue;
-      if (f.domains.size && (c.contentType !== 'domain' || !c.domain || !f.domains.has(c.domain as DomainName))) continue;
+      if (f.domains.size && !libDomains(c).some((d) => f.domains.has(d as DomainName))) continue;
       if (f.levels.size && (c.contentType !== 'domain' || c.level == null || !f.levels.has(c.level))) continue;
       out.push({ type: 'lib', id: c.id, label: c.title || 'Untitled', lib: c, pack: library });
+    }
+    // A homebrew class is ONE card here, its info cards its pages, as Druid's are (owner, v0.50.8). The class card
+    // itself is a template and stays out; its pages carry the look.
+    if (wantKind('class') && !f.levels.size && !equipDim) {
+      for (const cls of assembleClasses(library)) {
+        if (f.domains.size && !libDomains(cls.base).some((d) => f.domains.has(d as DomainName))) continue;
+        const cover = cls.faces[0];
+        out.push({ type: 'lib', id: cover.id, label: cls.base.title || 'Untitled', lib: cover, pack: library, pages: cls.faces.length > 1 ? cls.faces : undefined });
+      }
     }
   }
   return f.packs.size ? out.filter((it) => f.packs.has(packOfItem(it, libPack))) : out;
@@ -224,7 +248,7 @@ function ScaledCard({ width, children }: { width: number; children: ReactNode })
  * pages], reusing the same ForgedCard/ForgedTextCard the creator forges. Tap anywhere (veil or a face) to
  * close; swipe left/right to page through the class's rules.
  */
-function ClassReader({ def, onClose }: { def: ClassCardDef; onClose: () => void }) {
+function ClassReader({ def, faces: given, onClose }: { def?: ClassCardDef; /** Pages of its own (a homebrew class, v0.50.8) instead of a published class's. */ faces?: ReactNode[]; onClose: () => void }) {
   const p = useSharedValue(0);
   useEffect(() => {
     p.value = withSpring(1, { damping: 18, stiffness: 120, mass: 0.9 });
@@ -242,13 +266,16 @@ function ClassReader({ def, onClose }: { def: ClassCardDef; onClose: () => void 
   const w = Math.min(width - 36, (height - 160) * (5 / 7));
   const h = w * 1.4;
   const s = w / FORGED_W;
-  const pages = featurePages(def.key);
-  const total = 1 + pages.length;
-  const deep = classColor(def.key).deep;
-  const faces: ReactNode[] = [
-    <ForgedCard key="face-0" title={def.title} kindLabel="Class" body={def.body} accentDeep={deep} Banner={def.Banner} pageMark={`1/${total}`} classKey={def.key} />,
-    ...pages.map((pg) => <ForgedTextCard key={`face-${pg.pageIndex + 1}`} title={def.title} kindLabel="Features" pageMark={`${pg.pageIndex + 2}/${total}`} sections={pg.sections} accentDeep={deep} Banner={def.Banner} classKey={def.key} />),
-  ];
+  const faces: ReactNode[] = given ?? (() => {
+    const d = def!;
+    const pages = featurePages(d.key);
+    const total = 1 + pages.length;
+    const deep = classColor(d.key).deep;
+    return [
+      <ForgedCard key="face-0" title={d.title} kindLabel="Class" body={d.body} accentDeep={deep} Banner={d.Banner} pageMark={`1/${total}`} classKey={d.key} />,
+      ...pages.map((pg) => <ForgedTextCard key={`face-${pg.pageIndex + 1}`} title={d.title} kindLabel="Features" pageMark={`${pg.pageIndex + 2}/${total}`} sections={pg.sections} accentDeep={deep} Banner={d.Banner} classKey={d.key} />),
+    ];
+  })();
   return (
     <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 100 }}>
       <Pressable style={{ flex: 1 }} onPress={close} accessibilityRole="button" accessibilityLabel="Close card">
@@ -442,7 +469,7 @@ const GalleryCell = memo(function GalleryCell({ item, cellW, cellH, selecting, s
             {hover ? <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}><ArtImage source={item.card.source} fit="contain" /></View> : null}
           </>
         ) : item.type === 'lib' ? (
-          <ScaledCard width={cellW}><LibraryForgedCard card={item.lib} pack={item.pack} /></ScaledCard>
+          <ScaledCard width={cellW}><LibraryForgedCard card={item.lib} pack={item.pack} pageMark={item.pages ? `1/${item.pages.length}` : undefined} /></ScaledCard>
         ) : item.type === 'class' ? (
           <ScaledCard width={cellW}>
             <ForgedCard title={item.def.title} kindLabel="Class" body={item.def.body} accentDeep={classColor(item.def.key).deep} Banner={item.def.Banner} classKey={item.def.key} />
@@ -574,8 +601,11 @@ export function GalleryScreen() {
   const paneW = Math.round(Math.min(420, Math.max(340, width * 0.24)));
   const colGap = desktop ? 14 : 10;
   const gridW = desktop ? width - DESKTOP_PAGE_PAD * 2 - paneW - DESK_GAP : Math.min(width, maxContent);
-  const cols = desktop ? Math.max(4, Math.floor((gridW + colGap) / (176 + colGap))) : gridColumns(gridW, isTablet);
-  const cellW = desktop ? Math.floor((gridW - (cols - 1) * colGap) / cols) : Math.floor((gridW - 36 - (cols - 1) * 10) / cols);
+  // v0.50.8 (owner): room inside the list's own edges for a card that grows under the pointer, so the first row and
+  // column are never cut off where the list clips.
+  const growRoom = desktop ? 14 : 0;
+  const cols = desktop ? Math.max(4, Math.floor((gridW - growRoom * 2 + colGap) / (176 + colGap))) : gridColumns(gridW, isTablet);
+  const cellW = desktop ? Math.floor((gridW - growRoom * 2 - (cols - 1) * colGap) / cols) : Math.floor((gridW - 36 - (cols - 1) * 10) / cols);
   const cellH = Math.round(cellW * 1.4);
   /**
    * Virtualisation (v0.27.2).
@@ -795,15 +825,18 @@ export function GalleryScreen() {
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
       headerRight={
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: desktop ? 10 : 0 }}>
+          {/* Desktop (v0.50.8): a row under the header. The buttons that are always there come first, so a filter
+              or a pick appearing never moves them. */}
           {desktop ? (
             <>
-              <Text style={{ color: Rune.muted, fontSize: 12, fontFamily: Body.medium, marginRight: 4 }}>{cards.length} card{cards.length === 1 ? '' : 's'}</Text>
+              <RuneButton label={selecting ? 'Done' : narrowBar ? 'Select' : 'Select cards'} kind="secondary" dense height={36} onPress={() => { playSfx('buttonTap'); setSelecting((v) => { if (v) setSelected(new Set()); return !v; }); }} />
+              <RuneButton label="Adversaries" kind="ghost" dense height={36} onPress={() => { playSfx('buttonTap'); router.push('/adversary-library' as Href); }} />
+              <Text style={{ minWidth: 78, color: Rune.muted, fontSize: 12, fontFamily: Body.medium, marginRight: 4 }}>{cards.length} card{cards.length === 1 ? '' : 's'}</Text>
               {activeCount ? <RuneButton label={narrowBar ? 'Clear' : 'Clear filters'} kind="ghost" dense height={36} onPress={() => { playSfx('buttonTap'); clearFilters(); }} /> : null}
               {selecting && selected.size ? <RuneButton label={narrowBar ? `Share ${selected.size}` : `Share ${selected.size} picked`} kind="primary" dense height={36} onPress={() => shareItems(pickedFrom(everything, selected))} /> : null}
               {selecting && selected.size ? <RuneButton label={narrowBar ? `Print ${selected.size}` : `Print ${selected.size} picked`} kind="secondary" dense height={36} onPress={() => onPrintItems(pickedFrom(everything, selected))} /> : null}
-              <RuneButton label={selecting ? 'Done' : narrowBar ? 'Select' : 'Select cards'} kind="secondary" dense height={36} onPress={() => { playSfx('buttonTap'); setSelecting((v) => { if (v) setSelected(new Set()); return !v; }); }} />
             </>
-          ) : null}
+          ) : (
           <Pressable onPress={() => { playSfx('buttonTap'); router.push('/adversary-library' as Href); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="Adversary library">
             <Svg width={20} height={20} viewBox="0 0 24 24">
               <Path d="M12 3 C7 3 4 6.6 4 11 C4 13.7 5.2 15.2 6 16.3 L6 19 H8.5 V17 H10.5 V19 H13.5 V17 H15.5 V19 H18 L18 16.3 C18.8 15.2 20 13.7 20 11 C20 6.6 17 3 12 3 Z" fill="none" stroke={Rune.goldText} strokeWidth={1.5} strokeLinejoin="round" />
@@ -811,6 +844,7 @@ export function GalleryScreen() {
               <Circle cx={15} cy={11.2} r={1.7} fill={Rune.goldText} />
             </Svg>
           </Pressable>
+          )}
         </View>
       }>
       {desktop ? (
@@ -829,7 +863,7 @@ export function GalleryScreen() {
               keyExtractor={(c) => c.id}
               numColumns={cols}
               columnWrapperStyle={{ gap: colGap }}
-              contentContainerStyle={{ gap: 12, paddingBottom: 28, paddingTop: 6 }}
+              contentContainerStyle={{ gap: 12, paddingBottom: 28, paddingTop: 6 + growRoom, paddingHorizontal: growRoom }}
               showsVerticalScrollIndicator={false}
               windowSize={5}
               initialNumToRender={4}
@@ -944,6 +978,8 @@ export function GalleryScreen() {
       {reading ? (
         reading.type === 'class' ? (
           <ClassReader def={reading.def} onClose={() => setReading(null)} />
+        ) : reading.type === 'lib' && reading.pages ? (
+          <ClassReader faces={reading.pages.map((pg, i, all) => <LibraryForgedCard key={pg.id} card={pg} pack={reading.pack} pageMark={`${i + 1}/${all.length}`} />)} onClose={() => setReading(null)} />
         ) : (
           <CardReader card={reading} onClose={() => setReading(null)} onHoldShare={onHoldShare} />
         )
@@ -995,11 +1031,11 @@ function ArchiveFocus({ item, width, group = 0, onShare, onPrint, onOpen }: { it
   useEffect(() => { setPage(0); }, [item?.id]);
   // Sized from the pane's own height (the filters above take a share of the window), leaving room for the
   // name, the page row and the actions; the pane scrolls if a short window still cannot hold it all.
-  const reserve = 170 + (item?.type === 'class' ? 46 : 0);
+  const reserve = 170 + (item?.type === 'class' || (item?.type === 'lib' && item.pages) ? 46 : 0);
   const w = Math.round(Math.max(150, Math.min(width - 24, ((paneH || 600) - reserve) / 1.4)));
   const h = w * 1.4;
   // The page may belong to the PREVIOUS card for one render (the reset is an effect), so it is clamped here.
-  const pageCount = item?.type === 'class' ? 1 + featurePages(item.def.key).length : 1;
+  const pageCount = item?.type === 'class' ? 1 + featurePages(item.def.key).length : item?.type === 'lib' && item.pages ? item.pages.length : 1;
   const page = Math.min(pageState, pageCount - 1);
   if (!item) {
     return (
@@ -1022,7 +1058,8 @@ function ArchiveFocus({ item, width, group = 0, onShare, onPrint, onOpen }: { it
   } else if (item.type === 'card') {
     face = <ArtImage source={item.card.source} fit="contain" recyclingKey={`focus-${item.id}`} />;
   } else if (item.type === 'lib') {
-    face = <ScaledCard width={w}><LibraryForgedCard card={item.lib} pack={item.pack} /></ScaledCard>;
+    pages = item.pages?.length ?? 1;
+    face = <ScaledCard width={w}><LibraryForgedCard card={item.pages?.[page] ?? item.lib} pack={item.pack} pageMark={item.pages ? `${page + 1}/${pages}` : undefined} /></ScaledCard>;
   } else {
     face = <ScaledForged item={item} width={w} />;
   }

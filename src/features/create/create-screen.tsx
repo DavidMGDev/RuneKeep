@@ -728,7 +728,17 @@ export function CreateScreen() {
   // questions. Presented like primary and secondary weapons now: one carousel per choice.
   const [invChoice, setInvChoice] = useState<0 | 1>(0);
   const primaryWeapon = draft.weaponPrimaryId ? weaponById(draft.weaponPrimaryId) : null;
-  const secondaryAllowed = primaryWeapon?.burden === 'One-Handed';
+  /**
+   * MULTIPLE WIELDING (owner, v0.50.8): an ancestry (or its half of a mix) that grants it lets a Two-Handed primary
+   * keep a secondary. Read through the same effects the sheet applies, so a mix that crosses the feature out loses it.
+   */
+  const multiWield = useMemo(() => {
+    const mix = draft.mixedAncestry;
+    const ids = mix ? [mix.first, mix.second] : [draft.ancestryCardId, draft.communityCardId];
+    const file = { libraryCards: [...(libContent?.ancestries ?? []), ...(libContent?.communities ?? [])], ...(mix?.first && mix.second ? { mixedAncestry: { first: mix.first, second: mix.second } } : {}) } as unknown as CharacterFile;
+    return ids.some((id) => !!id && effectsForCardId(id, file).some((e) => e.target === 'multiWield'));
+  }, [draft.mixedAncestry, draft.ancestryCardId, draft.communityCardId, libContent]);
+  const secondaryAllowed = primaryWeapon?.burden === 'One-Handed' || (!!primaryWeapon && multiWield);
   // a 2H primary (or no primary) can't have a secondary — snap the toggle back to primary
   useEffect(() => {
     if (weaponSlot === 'secondary' && !secondaryAllowed) setWeaponSlot('primary');
@@ -1016,7 +1026,14 @@ export function CreateScreen() {
         // measured lines over those, and striking the text as well would cross the feature twice.
         const struckIdx = (lc: LibraryCard): number | undefined =>
           hasStrikeLines(lc.id) ? undefined : mix?.first === lc.id ? featureSectionIndexes(lc)[1] : mix?.second === lc.id ? featureSectionIndexes(lc)[0] : undefined;
-        return [...base, ...(libContent?.ancestries ?? []).map((lc) => keepLib(lc, struckIdx(lc))), toggle];
+        // v0.50.8 (owner): a whole-picture ancestry is struck where its author marked the feature it loses.
+        const marksOf = (lc: LibraryCard) => (!lc.fullImage || !lc.strikes ? undefined : mix?.first === lc.id ? lc.strikes.b : mix?.second === lc.id ? lc.strikes.a : undefined);
+        return [...base, ...(libContent?.ancestries ?? []).map((lc) => {
+          const marks = marksOf(lc);
+          return marks?.length
+            ? keep(`lib|${lc.id}|struck|${JSON.stringify(marks)}`, () => ({ id: lc.id, label: lc.title, custom: <LibraryForgedCard card={lc} pack={pickedCards} strikeMarks={marks} /> }))
+            : keepLib(lc, struckIdx(lc));
+        }), toggle];
       }
       case 'transformation':
         return CATALOG.filter((c) => c.kind === 'transformation').map((c) => keep(`cat|${c.id}`, () => ({ id: c.id, label: c.label, thumb: c.thumb, source: c.source })));
@@ -1249,7 +1266,7 @@ export function CreateScreen() {
       if (deck === 'weapons') {
         if (id === 'weapons-skip') { set({ weaponsSkipped: !draft.weaponsSkipped, weaponPrimaryId: null, weaponSecondaryId: null }); return; }
         if (weaponSlot === 'secondary') {
-          if (!secondaryAllowed) return; // only a 1H primary may carry a secondary
+          if (!secondaryAllowed) return; // only a 1H primary may carry a secondary (or any, with Multiple wielding)
           set({ weaponSecondaryId: draft.weaponSecondaryId === id ? null : id });
         } else {
           if (draft.weaponPrimaryId === id) {
@@ -1257,7 +1274,7 @@ export function CreateScreen() {
           } else {
             const w = weaponById(id);
             // a Two-Handed primary leaves no hand for a secondary → clear it. Selecting a weapon clears skip.
-            set({ weaponPrimaryId: id, weaponsSkipped: false, ...(w?.burden === 'Two-Handed' ? { weaponSecondaryId: null } : {}) });
+            set({ weaponPrimaryId: id, weaponsSkipped: false, ...(w?.burden === 'Two-Handed' && !multiWield ? { weaponSecondaryId: null } : {}) });
           }
         }
         return;
@@ -1375,7 +1392,7 @@ export function CreateScreen() {
         }
       }
     },
-    [deck, draft, set, weaponSlot, invChoice, invGroups, classChoice, secondaryAllowed, libContent, unskip, carry, carryOff, statBlock],
+    [deck, draft, set, weaponSlot, invChoice, invGroups, classChoice, secondaryAllowed, multiWield, libContent, unskip, carry, carryOff, statBlock],
   );
 
   // v0.23.0: teach the creator when the creator opens, not on first launch.
@@ -1555,6 +1572,8 @@ export function CreateScreen() {
       ...(enabledCustom.length ? { enabledCardIds: enabledCustom } : {}),
       ...(enabledExpansionIds.length ? { enabledExpansionIds } : {}),
       gold: draft.gold,
+      // v0.50.8 (owner): a new hero is asked once, on the desktop table, whether to equip every card.
+      askEquipAll: true,
       /**
        * v0.43.0 (owner): the KINDS this character's packs invented, kept on the character.
        *
@@ -2045,7 +2064,7 @@ export function CreateScreen() {
       case 'transformation': { const id = pick(CATALOG.filter((c) => c.kind === 'transformation').map((c) => c.id)); if (id) { set({ transformationCardId: id }); focusId = id; } break; }
       case 'community': { const id = pick(CATALOG.filter((c) => c.kind === 'community' && (!c.expansion || picked.has(c.expansion))).map((c) => c.id)); if (id) { set({ communityCardId: id }); focusId = id; } break; }
       case 'domains': { if (!draft.className) break; const picks = some(onScreen, domainCardsWanted(draftRef.current.subclassCardId)); set({ domainCardIds: picks }); focusId = picks[picks.length - 1]; break; }
-      case 'weapons': { const w = pick(PRIMARY_WEAPONS.filter((x) => x.kind === weaponKind && (!x.expansion || picked.has(x.expansion)))); if (w) { set({ weaponPrimaryId: w.id, weaponsSkipped: false, ...(w.burden === 'Two-Handed' ? { weaponSecondaryId: null } : {}) }); focusId = w.id; } break; }
+      case 'weapons': { const w = pick(PRIMARY_WEAPONS.filter((x) => x.kind === weaponKind && (!x.expansion || picked.has(x.expansion)))); if (w) { set({ weaponPrimaryId: w.id, weaponsSkipped: false, ...(w.burden === 'Two-Handed' && !multiWield ? { weaponSecondaryId: null } : {}) }); focusId = w.id; } break; }
       case 'armor': { const id = pick(TIER1_ARMOR.filter((a) => !a.expansion || picked.has(a.expansion)).map((a) => a.id)); if (id) { set({ armorId: id, armorSkipped: false }); focusId = id; } break; }
       case 'inventory': { if (!draft.className) break; const rolled = invGroups.map((g) => pick(g)); const picks = rolled.filter((x): x is string => !!x); set({ inventoryItemIds: picks, inventoryLibIds: [], inventorySkips: rolled.flatMap((x, i) => (x ? [] : [i])), inventorySkipped: false }); focusId = rolled[invChoice] ?? picks[picks.length - 1]; break; }
     }
@@ -2053,7 +2072,7 @@ export function CreateScreen() {
       const idx = items.findIndex((it) => it.id === focusId);
       if (idx >= 0) carouselRef.current?.scrollTo(idx);
     }
-  }, [deck, draft.className, draft.mixedAncestry, weaponKind, invChoice, invGroups, items, set, picked, pickedCards, classChoice]);
+  }, [deck, draft.className, draft.mixedAncestry, weaponKind, invChoice, invGroups, items, set, picked, pickedCards, classChoice, multiWield]);
 
   // The screen's pieces, named so the phone and desktop layouts can arrange the same JSX (v0.45.0).
   const detailsEl = (

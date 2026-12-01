@@ -82,7 +82,7 @@ export interface DiceEngine {
   has(key: string): boolean;
   keys(): string[];
   /** Where a die is, and the face on top when it is at rest. */
-  state(key: string): { x: number; y: number; top: number; asleep: boolean } | null;
+  state(key: string): { x: number; y: number; top: number; asleep: boolean; shape?: string } | null;
   /** Where a piece is drawn (lifted pieces sit higher on the screen) and how big, px; null when it is gone. */
   screen(key: string): { x: number; y: number; size: number } | null;
   hit(x: number, y: number): string | null;
@@ -1152,7 +1152,7 @@ export async function createDiceEngine(canvas: HTMLCanvasElement, opts: { modelU
     keys: () => order.map((d) => d.spec.key),
     state(key) {
       const d = dice.get(key);
-      if (d) return { x: d.body.x, y: d.body.y, top: d.body.top, asleep: d.body.asleep };
+      if (d) return { x: d.body.x, y: d.body.y, top: d.body.top, asleep: d.body.asleep, shape: d.spec.shape };
       const c = cards.get(key);
       return c ? { x: c.body?.x ?? c.x, y: c.body?.y ?? c.y, top: 0, asleep: c.body ? c.body.asleep : true } : null;
     },

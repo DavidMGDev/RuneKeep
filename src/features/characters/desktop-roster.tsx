@@ -11,6 +11,7 @@ import { classColor } from '@/constants/identity';
 import { DesktopPortal } from '@/components/desktop-portal';
 import { Body, Display, Rune } from '@/constants/theme';
 import { type DmCard, dmDecks } from '@/features/dm/dm-decks';
+import { CATEGORY_ORDER, categoryLabel } from '@/features/character-sheet/carousel-categories';
 import { type CharacterFile, classLabel } from '@/lib/character-file';
 
 /** The sheet's card, in its own design size; table cards are this, scaled. */
@@ -19,7 +20,7 @@ const CH = 322;
 
 /**
  * The roster's right-hand pane on a desktop window (v0.45.0): who the selected character is, what they carry,
- * and what can be done with them. Only the two decks a player reaches for at the table, Arsenal and Inventory,
+ * and what can be done with them. Every deck the character has (v0.50.8; it was only Arsenal and Inventory),
  * drawn as the real cards (printed art, or the live card the sheet draws), fanned and lifting under the pointer.
  */
 export function RosterDossier({ file, onOpen, onShare, onRename, onMove, onDelete }: {
@@ -54,12 +55,23 @@ export function RosterDossier({ file, onOpen, onShare, onRename, onMove, onDelet
             </View>
           </View>
         </View>
-        <DeckRow title="Arsenal" cards={decks.abilities ?? []} onView={setViewing} />
-        <DeckRow title="Inventory" cards={decks.inventory ?? []} onView={setViewing} />
+        {/* v0.50.8 (owner): every deck the character has, not only the two, in the sheet's order. Arsenal and
+            Inventory always show (empty or not); any other deck only when it holds cards. */}
+        {deckOrder(file, decks).map((k) => (
+          <DeckRow key={k} title={categoryLabel(k, file.customCategories)} cards={decks[k] ?? []} onView={setViewing} />
+        ))}
       </ScrollView>
       {viewing ? <CardView card={viewing} onClose={() => setViewing(null)} /> : null}
     </Animated.View>
   );
+}
+
+/** The decks to show, in the order the sheet's ring has them (the player's own order leads). */
+function deckOrder(file: CharacterFile, decks: Record<string, DmCard[]>): string[] {
+  const keys = Object.keys(decks).filter((k) => k === 'abilities' || k === 'inventory' || (decks[k]?.length ?? 0) > 0);
+  const order = [...(file.categoryOrder ?? []), ...CATEGORY_ORDER];
+  const rank = (k: string) => { const i = order.indexOf(k); return i < 0 ? order.length : i; };
+  return [...new Set(['abilities', 'inventory', ...keys])].sort((a, b) => rank(a) - rank(b));
 }
 
 /** Built decks per character file object, so flicking between characters does not rebuild what was already built. */

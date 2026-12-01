@@ -135,9 +135,15 @@ export function AppScreen({ title, onBack, headerRight, contentAboveFrame, dm, o
           {desktopPage && title ? (
             // Desktop pages (v0.45.0): a header bar instead of the phone's header under the frame's top band.
             <View onLayout={(e) => setBarBottom(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height + 6))}>
-              <DesktopTopBar ref={headerRef} title={title} onBack={onBack} right={headerRight} navGuard={navGuard} navReplace={navReplace} hideNav={hideNav} />
+              <DesktopTopBar ref={headerRef} title={title} onBack={onBack} navGuard={navGuard} navReplace={navReplace} hideNav={hideNav} />
             </View>
-          ) : title ? (
+          ) : null}
+          {desktopPage && title && headerRight ? (
+            // v0.50.8 (owner): the page's own actions sit in a row under the header, never in its top right, so the
+            // header's tabs stay where they are from page to page.
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: -8, marginBottom: 18 }}>{headerRight}</View>
+          ) : null}
+          {desktopPage ? null : title ? (
             // The header FOLLOWS the border's top band (owner #102): back pinned in the left
             // corner, the right control in the right corner, and a smaller CENTERED title between
             // them — nothing tall enough to clash with the frame's notches.

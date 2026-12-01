@@ -126,6 +126,8 @@ export interface CharacterFile {
    * character sheet and the DM's card view obey them without either of them knowing they exist.
    */
   characterized?: boolean;
+  /** v0.50.8 (owner): made just now; the desktop table asks once whether to equip all its cards, then this goes. */
+  askEquipAll?: boolean;
   /**
    * The dice tray's three roll presets (v0.41.0, owner). A hole is an empty slot.
    *
@@ -678,6 +680,7 @@ export function toSheetCharacter(file: CharacterFile): Character {
     attackRoll: 0,
     spellcastRoll: 0,
     damageRoll: 0,
+    multiWield: 0, // v0.50.8: only cards grant it
     proficiency: proficiencyForLevel(level) + (file.proficiencyBonus ?? 0), // level 1 → 1 (#128)
     // #320: base thresholds are 0/0 — ALL value is per-level bonuses (levelThresholdSources), so the
     // character's level is always added to an armor/Bare-Bones `set`, and an unarmored character scales
@@ -781,6 +784,7 @@ export function sheetBreakdown(file: CharacterFile): import('@/lib/modifiers').S
     attackRoll: 0,
     spellcastRoll: 0,
     damageRoll: 0,
+    multiWield: 0, // v0.50.8: only cards grant it
     proficiency: proficiencyForLevel(level) + (file.proficiencyBonus ?? 0),
     majorThreshold: 0, // #320: thresholds come entirely from per-level bonuses (see toSheetCharacter)
     severeThreshold: 0,

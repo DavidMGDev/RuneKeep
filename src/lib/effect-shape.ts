@@ -29,6 +29,7 @@ export function withShape(e: CardEffect, shape: EffectShape): CardEffect {
 /** An amount in words, for a list: "Proficiency × 2 + 1", "1 / 2 / 3 / 4 by tier". `variable` is its name. */
 export function amountText(e: CardEffect, variable: string): string {
   if (e.target === 'scar') return 'Takes one Hope slot';
+  if (e.target === 'multiWield') return 'A Two-Handed weapon and a secondary weapon at once';
   if (e.dynamic === 'formula' && e.formula) {
     const { multiply = 1, divide = 1, plus = 0, floor } = e.formula;
     let out = variable;

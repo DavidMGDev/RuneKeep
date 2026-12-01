@@ -49,9 +49,18 @@ describe('sortEntries', () => {
     expect(sortEntries(list, 'length', 'desc').map((x) => x.id)).toEqual(['long', 'mid', 'none']);
   });
 
-  it('orders categories the way the type picker lists them, not alphabetically', () => {
+  it('puts the character first, in the order you build one, then the type picker families', () => {
     const list = [e('n', { group: 'Notes', type: 'Note' }), e('a', { group: 'Arsenal', type: 'Ability' }), e('c', { group: 'Character', type: 'Scar' }), e('i', { group: 'Inventory', type: 'Item' })];
-    expect(sortEntries(list, 'group', 'asc').map((x) => x.id)).toEqual(['a', 'i', 'n', 'c']);
+    expect(sortEntries(list, 'group', 'asc').map((x) => x.id)).toEqual(['a', 'c', 'i', 'n']);
+  });
+
+  it('runs domain, class, subclass, ancestry, community and experiences before weapons and items (owner, v0.50.8)', () => {
+    const list = [
+      e('wpn', { group: 'Arsenal', type: 'Weapon' }), e('anc', { group: 'Character', type: 'Ancestry' }), e('sup', { group: 'Inventory', type: 'Supply' }),
+      e('exp', { group: 'Character', type: 'Experience' }), e('cls', { group: 'Character', type: 'Class' }), e('dom', { group: 'Arsenal', type: 'Domain' }),
+      e('sub', { group: 'Character', type: 'Subclass' }), e('com', { group: 'Character', type: 'Community' }), e('combo', { group: 'Custom', type: 'Combo Die' }),
+    ];
+    expect(sortEntries(list, 'group', 'asc').map((x) => x.id)).toEqual(['dom', 'cls', 'sub', 'anc', 'com', 'exp', 'wpn', 'sup', 'combo']);
   });
 
   it('breaks a category tie on the type name, so one family stays together', () => {

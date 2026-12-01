@@ -112,10 +112,12 @@ function TokenSpots({ cardRef, tokens }: { cardRef: string; tokens: PlacedToken[
   );
 }
 
-export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: overlayProp, backRef, onOpen, onReady, editCard }: {
+export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: overlayProp, backRef, onOpen, onReady, editCard, askEquipAll }: {
   characterId: string;
   /** The table has everything it needs on screen (its 3D models, the deck die's icons): the sheet's veil may lift. */
   onReady?: () => void;
+  /** v0.50.8 (owner): a hero made just now. The table asks once whether to equip all its cards, then calls this. */
+  askEquipAll?: () => void;
   dice: DeskDice;
   sortFile?: CharacterFile;
   onSortOpen?: (open: boolean) => void;
@@ -227,7 +229,9 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
     const tokens: PlacedToken[] | undefined = withTokens ? ctx.cardTokens[ref] ?? ctx.cardTokens[c.id] : undefined;
     const cross = ctx.crossOuts[c.id];
     const on = ctx.enabledIds.has(ref);
+    const strike = cross ? <TraitCrossOut width={FORGED_W} height={FORGED_H} catalogId={catalogIdOf(c.id)} crossedTrait={cross} /> : null;
     return {
+      strike,
       id: c.id,
       thumb: c.thumb,
       source: c.source,
@@ -238,7 +242,7 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
         <>
           {tokens?.length ? <View style={StyleSheet.absoluteFill}><BakedTokenLayer tokens={tokens} cardW={FORGED_W} cardH={FORGED_H} /></View> : null}
           {on ? <EnabledCorner width={FORGED_W} height={FORGED_H} tone={cornerTone(ref, ctx.cardStates)} /> : null}
-          {cross ? <TraitCrossOut width={FORGED_W} height={FORGED_H} catalogId={catalogIdOf(c.id)} crossedTrait={cross} /> : null}
+          {strike}
           {tokens?.length ? <TokenSpots cardRef={ref} tokens={tokens} /> : null}
         </>
       ) : undefined,
@@ -720,13 +724,13 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
     dice.handleRef.current = h;
     return () => { if (dice.handleRef.current === h) dice.handleRef.current = null; };
   });  
-  const reroll = useCallback((id: string, value: number) => {
+  const reroll = useCallback((id: string, value: number, type?: DieType) => {
     const d = rolledDice.current.get(id);
-    if (d) rolledDice.current.set(id, { ...d, value });
+    if (d) rolledDice.current.set(id, { ...d, value, ...(type ? { type } : {}) });
     if (askedDie.current?.id === id) askedDie.current.tell(value);
     setResult((r) => {
       if (!r) return r;
-      const dice2 = r.dice.map((x) => (x.id === id ? { ...x, value } : x));
+      const dice2 = r.dice.map((x) => (x.id === id ? { ...x, value, ...(type ? { type } : {}) } : x));
       return { ...r, dice: dice2, total: poolTotal(dice2, r.mod), verdict: dualityVerdict(dice2) };
     });
   }, []);
@@ -1533,6 +1537,28 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
   // ---------------------------------------------------------------- dice and controls
   const canReorder = !!ctx.onReorderCards && category !== FAVORITES_CATEGORY && deck.length > 1 && !spread;
   const openSort = useCallback(() => { cue('ui:open', 'floatMenuOpen'); setSorting(true); }, []);
+  /**
+   * EQUIP ALL CARDS IN CAROUSEL (owner, v0.50.8): the hand turns to each card that is not on yet, and it goes on, one
+   * after another, the sound climbing a step each time and coming round again. The sheet decides what may go on (no
+   * second armor, no Beastform, nothing twice). `also` equips another deck's cards with no walk, unseen (a new hero's
+   * inventory: armor and the rest). Returns how long the walk takes.
+   */
+  const equipAll = useCallback((also: CardItem[] = []) => {
+    const step = ctx.equipStep;
+    if (!step) return 0;
+    const refOfItem = (c: CardItem) => c.ref ?? c.id;
+    const todo = deck.map((c, i) => ({ c, i })).filter(({ c }) => !ctx.enabledIds.has(refOfItem(c)));
+    const WALK = 260;
+    let n = 0;
+    if (!todo.length && !also.length) { cue('ui:error', 'floatMenuClose'); return 0; }
+    todo.forEach(({ c, i }, k) => {
+      later(() => carRef.current?.scrollTo(i), k * WALK);
+      later(() => { if (step(c.id, n)) n++; }, k * WALK + WALK * 0.55);
+    });
+    // The unseen ones go on once the walk is over, quietly, so their sound never crowds the walk's.
+    also.filter((c) => !ctx.enabledIds.has(refOfItem(c))).forEach((c, k) => later(() => step(c.id, 0), todo.length * WALK + 200 + k * 60));
+    return todo.length * WALK + 200 + also.length * 60;
+  }, [ctx, deck]);
   const actions = useMemo<TableAction[]>(() => dm?.controls ?? [
     { key: 'cards', label: 'Cards', glyph: 'cards', verb: 'Open cards menu', onPress: () => { cue('ui:open', 'panelOpen'); onOpen('cards'); } },
     { key: 'state', label: 'State', glyph: 'state', verb: 'Open state menu', onPress: () => { cue('ui:open', 'panelOpen'); onOpen('modifiers'); } },
@@ -2136,6 +2162,23 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
 
   // Mimics come back after a reload, where they were left.
   const [engineReady, setEngineReady] = useState(false);
+  /** The new hero's question, a second after the table is up (owner, v0.50.8). */
+  const [askingEquip, setAskingEquip] = useState(false);
+  const askedEquip = useRef(false);
+  const wantsAsk = !!askEquipAll && !!ctx.equipStep;
+  useEffect(() => {
+    if (!wantsAsk || !engineReady || askedEquip.current) return;
+    // Marked inside the timer: marked before it, a re-render's cleanup cancelled the timer and nothing asked again.
+    const t = setTimeout(() => { askedEquip.current = true; setAskingEquip(true); cue('ui:open', 'floatMenuOpen'); }, 1000);
+    return () => clearTimeout(t);
+  }, [wantsAsk, engineReady]);
+  const answerEquip = (yes: boolean) => {
+    setAskingEquip(false);
+    askEquipAll?.();
+    if (!yes) { cue('ui:close', 'floatMenuClose'); return; }
+    // The hand is walked; the inventory (armor and the rest) goes on too, out of sight.
+    equipAll(category === 'inventory' ? [] : decks.inventory ?? []);
+  };
   useEffect(() => {
     const eng = diceRef.current?.engine();
     if (!engineReady || !eng) return;
@@ -2236,7 +2279,10 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
       return { title: a.label, icon: DIE_GLYPHS[a.glyph], rows: options
         // A die with a menu: its own options are its menu.
         ? options.map((o): TableRow => ({ label: o.label, gap: o.gap, icon: DIE_GLYPHS[o.glyph], value: o.sub || undefined, checked: o.on || undefined, disabled: o.disabled, onPress: o.onPress }))
-        : [{ label: a.verb, icon: DIE_GLYPHS[a.glyph], disabled: a.disabled, onPress: () => diceRef.current?.useControl(piece.key, at) }] };
+        : [
+          { label: a.verb, icon: DIE_GLYPHS[a.glyph], disabled: a.disabled, onPress: () => diceRef.current?.useControl(piece.key, at) },
+          ...(a.key === 'cards' && !dm && ctx.equipStep && !spread ? [{ label: 'Equip all cards in carousel', icon: MENU_ICON.equip, gap: true, onPress: () => { equipAll(); } }] : []),
+        ] };
     }
     if (piece.kind === 'toy') return { title: 'Loose piece', icon: MENU_ICON.roll, rows: [{ label: 'Roll it', icon: MENU_ICON.roll, onPress: () => diceRef.current?.rollPiece(piece.key) }] };
 
@@ -2269,6 +2315,50 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
       const pairId = poolId();
       void throwPool([{ id: poolId(), type: 'd20', value: null, side, pairId }, { id: poolId(), type: 'd12', value: null, side: side === 'hope' ? 'fear' : 'hope', pairId }], { label: null, value: 0 });
     };
+    /**
+     * Each die of a Hope and Fear pair on its own (owner, v0.50.8): rolled alone, or made a d20 without being rolled. Both
+     * can be d20s at once, and the pair stays a pair. The side right clicked comes first; each side is its own group.
+     */
+    const sideRows = (side: 'hope' | 'fear'): TableRow[] => {
+      const name = side === 'hope' ? 'Hope' : 'Fear';
+      const d20 = side === 'hope' ? !!piece.hopeD20 : !!piece.fearD20;
+      const part = `${base}:${side === 'hope' ? 'h' : 'f'}`;
+      return [
+        { label: `Reroll only the ${name} die`, icon: DIE_ICON.duality, gap: true, onPress: () => diceRef.current?.rollSide(part) },
+        { label: d20 ? `Make the ${name} die a d12 again` : `Make the ${name} die a d20`, icon: DIE_ICON[d20 ? 'd12' : 'd20'], onPress: () => setLoose(looseRef.current.map((t) => {
+          if (t.key !== base) return t;
+          const cap = d20 ? 12 : 20;
+          return side === 'hope'
+            ? { ...t, token: { ...t.token, hopeD20: !d20, dieValue: Math.min(cap, t.token.dieValue ?? 1) } }
+            : { ...t, token: { ...t.token, fearD20: !d20, dieValue2: Math.min(cap, t.token.dieValue2 ?? 1) } };
+        })) },
+      ];
+    };
+    if (duality && piece.key.startsWith('free:')) {
+      const first = piece.side ?? 'hope';
+      return {
+        title: 'Hope and Fear', icon: DIE_ICON.duality,
+        detail: piece.value === undefined ? undefined : `Hope ${piece.value}${piece.hopeD20 ? ' (d20)' : ''}, Fear ${piece.value2 ?? 1}${piece.fearD20 ? ' (d20)' : ''}`,
+        rows: [
+          { label: 'Roll both dice', icon: DIE_ICON.duality, onPress: () => diceRef.current?.rollPiece(piece.key) },
+          ...sideRows(first), ...sideRows(first === 'hope' ? 'fear' : 'hope'),
+          { ...away, gap: true }, ...many,
+        ],
+      };
+    }
+    // One die of a thrown pair: rolled again alone, or made a d20 (or a d12 again) where it lies.
+    if (piece.side && piece.key.startsWith('roll:')) {
+      const name = piece.side === 'hope' ? 'Hope' : 'Fear';
+      const d20 = piece.die === 'd20';
+      return {
+        title: `${name} die`, icon: DIE_ICON.duality, detail: piece.value === undefined ? undefined : `Shows ${piece.value}`,
+        rows: [
+          { label: `Reroll only the ${name} die`, icon: DIE_ICON.duality, onPress: () => diceRef.current?.rollPiece(piece.key) },
+          { label: d20 ? `Make the ${name} die a d12 again` : `Make the ${name} die a d20`, icon: DIE_ICON[d20 ? 'd12' : 'd20'], onPress: () => diceRef.current?.resizeRolled(piece.key, !d20) },
+          { ...away, gap: true }, ...many,
+        ],
+      };
+    }
     return {
       title: duality ? 'Hope and Fear' : piece.die, icon: DIE_ICON[piece.die],
       detail: piece.value === undefined ? undefined : `Shows ${duality && piece.value2 !== undefined ? `${piece.value} and ${piece.value2}` : piece.value}`,
@@ -2564,6 +2654,19 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
             onMenu={(cx, cy) => openMenu(cx, cy, drawnMenu(d))} />
         ))}
 
+        {askingEquip ? (
+          <div data-ui="" role="dialog" aria-label="Equip all your cards" style={{ position: 'absolute', left: '50%', top: openTop + (openBottom - openTop) * 0.45, transform: 'translate(-50%, -50%)', width: 420, zIndex: 40, animation: 'rkAskIn 240ms cubic-bezier(0.16,1,0.3,1)' }}>
+            <style>{'@keyframes rkAskIn { from { opacity: 0; transform: translate(-50%, -46%) scale(0.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }'}</style>
+            <Chamfer c={12} line={T.goldSoft} fill="rgba(14,17,22,0.96)" inner={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ color: T.ivory, fontFamily: T.display, fontSize: 20, letterSpacing: 1, textTransform: 'uppercase' }}>Equip all your cards?</div>
+              <div style={{ color: T.muted, fontFamily: T.medium, fontSize: 13.5, lineHeight: '20px' }}>Every card in your hand goes on, one after another, and your inventory with it: armor and the rest. Nothing goes on twice, and a second armor or weapon for the same hand is left off.</div>
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                <TButton label="Not now" onPress={() => answerEquip(false)} />
+                <TButton label="Equip all" primary onPress={() => answerEquip(true)} />
+              </div>
+            </Chamfer>
+          </div>
+        ) : null}
         {showHint ? (
           <div style={{ position: 'absolute', left: 0, right: 0, top: openTop + (openBottom - openTop) * 0.5, transform: 'translateY(-50%)', textAlign: 'center', pointerEvents: 'none', color: 'rgba(147,142,136,0.6)', fontFamily: T.medium, fontSize: 14, lineHeight: '21px', zIndex: 6 }}>
             Click the middle card of your hand to take a copy, then click the table to lay it down.<br />Drag a die to throw it. Drag on the empty table to select dice. Right click the table for everything else.
@@ -3268,6 +3371,7 @@ function CardViewer({ card, live, from, closing, onClose, onGone }: { card: Tabl
       <div ref={box} onPointerDown={live ? (e) => e.stopPropagation() : pages > 1 ? (e) => { e.stopPropagation(); cue('card:turn', 'gearScroll2', { volume: 0.5 }); setFace((f) => (f + 1) % pages); } : undefined} style={{ width: FORGED_W * k, height: FORGED_H * k, position: 'relative', boxShadow: '0 30px 80px rgba(0,0,0,0.7)', willChange: 'transform', cursor: live ? 'default' : pages > 1 ? 'pointer' : undefined }}>
         <div style={{ position: 'absolute', left: 0, top: 0, width: FORGED_W, height: FORGED_H, transform: `scale(${k})`, transformOrigin: '0 0' }}>
           {live ? <View style={{ width: FORGED_W, height: FORGED_H }}>{live}</View> : <CardFace card={card} hiRes face={face} />}
+          {card?.strike && !live ? <View style={StyleSheet.absoluteFill} pointerEvents="none">{card.strike}</View> : null}
         </div>
       </div>
     </div>,

@@ -232,6 +232,12 @@ export interface LibraryCard {
   /** ancestry content: which feature line (1 or 2) carries the passive effect — for mixed-ancestry
    *  cross-out (mirrors data/ancestry-traits ANCESTRY_EFFECT_TRAIT). */
   ancestryEffectTrait?: 1 | 2;
+  /**
+   * v0.50.8 (owner): where each feature is on a WHOLE-PICTURE ancestry, as strike lines the author drew over it
+   * (fractions of the card, 0 to 1). A mixed ancestry crosses out the feature the character does not keep with them,
+   * the way the printed ancestries are struck. `a` is Feature 1, `b` is Feature 2.
+   */
+  strikes?: { a: StrikeMark[]; b: StrikeMark[] };
   /** v0.10.2: the multi-field body (add/del/reorder). When present, the card renders per-section; `text`
    *  stays as a composed-markdown fallback for simple renderers. */
   sections?: CardSection[];
@@ -269,6 +275,22 @@ export interface LibraryCard {
    * card rather than a picture. Only the RENDERING is the image.
    */
   fullImage?: boolean;
+}
+
+/** One strike line over a card picture: its height and where it starts and ends across, as fractions of the card. */
+export interface StrikeMark { y: number; x0: number; x1: number }
+
+/** Strike lines from a file, kept only where every number is a fraction of the card (an imported file is untrusted). */
+export function cleanStrikes(v: unknown): LibraryCard['strikes'] {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
+  const list = (x: unknown): StrikeMark[] => (Array.isArray(x) ? x : []).slice(0, 24).flatMap((m) => {
+    const r = (m ?? {}) as Record<string, unknown>;
+    return ok(r.y) && ok(r.x0) && ok(r.x1) && r.x1 > r.x0 ? [{ y: r.y, x0: r.x0, x1: r.x1 }] : [];
+  });
+  const a = list(o.a), b = list(o.b);
+  return a.length || b.length ? { a, b } : undefined;
 }
 
 /** The word printed under a subclass card's title, matching the official scans. */
@@ -492,6 +514,7 @@ export function normalizeLibraryCard(raw: unknown, i = 0): LibraryCard {
     subclass: typeof c.subclass === 'string' ? c.subclass : undefined,
     tier: c.tier === 1 || c.tier === 2 || c.tier === 3 ? c.tier : undefined,
     ancestryEffectTrait: c.ancestryEffectTrait === 1 || c.ancestryEffectTrait === 2 ? c.ancestryEffectTrait : undefined,
+    strikes: cleanStrikes(c.strikes),
     sections: Array.isArray(c.sections)
       ? (c.sections as unknown[]).map((s) => {
           const o = (s ?? {}) as Record<string, unknown>;

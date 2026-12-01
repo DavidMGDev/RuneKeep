@@ -273,7 +273,9 @@ export function buildDeckJobs(deckFile: CharacterFile | null | undefined): DeckJ
       const crossed = lc.contentType === 'ancestry' ? mixedCrossedTrait(file, lc.id) : 0;
       // v0.25.0: an ancestry with a PRINTED FACE has no text blocks to strike; TraitCrossOut draws
       // measured lines over the bitmap instead. Striking here as well would cross the feature twice.
-      const struckIndex = crossed && !hasStrikeLines(lc.id) ? featureSectionIndexes(lc)[crossed - 1] : undefined;
+      const struckIndex = crossed && !hasStrikeLines(lc.id) && !lc.fullImage ? featureSectionIndexes(lc)[crossed - 1] : undefined;
+      // v0.50.8 (owner): a whole-picture ancestry is struck where its author marked each feature.
+      const strikeMarks = crossed && lc.fullImage ? (crossed === 1 ? lc.strikes?.a : lc.strikes?.b) : undefined;
       // v0.13.0: order-sensitive section signature — re-arranging sections (same lengths) must NOT
       // serve the stale pre-arrange snapshot.
       const secSig = contentSig(...(lc.sections ?? []).flatMap((sec) => [sec.name, sec.body, sec.feature ? 'f' : '']));
@@ -282,9 +284,9 @@ export function buildDeckJobs(deckFile: CharacterFile | null | undefined): DeckJ
         // with one (or is given one) has to re-forge like any other content change.
         // v0.43.0: the CHIP rides the key too, for the same reason `typeLabel` does — it is printed
         // on the card, so a card that gains or changes one has to re-forge.
-        key: `lib-${lc.id}-${contentSig(lc.title, lc.text, lc.imageUri, lc.color, secSig, crossed, lc.typeLabel, lc.fullImage ? 'face' : '', lc.plaque?.label, lc.plaque?.from, lc.plaque?.to, lc.plaque?.text, pageMark)}`,
+        key: `lib-${lc.id}-${contentSig(lc.title, lc.text, lc.imageUri, lc.color, secSig, crossed, lc.typeLabel, lc.fullImage ? 'face' : '', strikeMarks ? JSON.stringify(strikeMarks) : '', lc.plaque?.label, lc.plaque?.from, lc.plaque?.to, lc.plaque?.text, pageMark)}`,
         id: lc.id,
-        node: <LibraryForgedCard card={lc} pack={file.libraryCards} struckIndex={struckIndex} pageMark={pageMark} />,
+        node: <LibraryForgedCard card={lc} pack={file.libraryCards} struckIndex={struckIndex} strikeMarks={strikeMarks} pageMark={pageMark} />,
         // v0.21.0: bundled Hope-and-Fear ancestry art is an image too, so rasterize those cards like any
         // image-bearing card (avoids the async-art flicker, per the forged-card cache rules).
         raster: !!lc.imageUri || !!VOID_ANCESTRY_FACE[lc.id],

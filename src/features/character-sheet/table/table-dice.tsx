@@ -51,7 +51,7 @@ export interface TableAction {
 }
 /** What a right click landed on, for its own menu (v0.50.0). Bare felt is none of these. */
 export type PieceHit =
-  | { kind: 'die'; key: string; die: DieType; value?: number; value2?: number }
+  | { kind: 'die'; key: string; die: DieType; value?: number; value2?: number; /** Which die of a Hope and Fear pair was clicked, and whether each side is a d20 (v0.50.8). */ side?: 'hope' | 'fear'; hopeD20?: boolean; fearD20?: boolean }
   | { kind: 'token'; key: string; token: TokenInfo }
   | { kind: 'control'; key: string; action: TableAction }
   | { kind: 'deck'; key: string }
@@ -61,7 +61,7 @@ export interface TableDeck { key: CardCategory; label: string; count: number; me
 
 /** What a token is: a sewing-button token (wood, bone, iron, a colour) or a token die and its value. */
 export type CritStage = 'gather' | 'rumble' | 'word' | 'boom' | 'done';
-export interface TokenInfo { kind: TokenKind; color?: string; dieType?: DieType; dieValue?: number; dieValue2?: number; /** A die's modifier, carried from card to card (v0.47.18). */ mod?: PresetModifier; /** How many times a die's usual size it is: the chest's giant d20 (v0.47.24). */ big?: number }
+export interface TokenInfo { kind: TokenKind; color?: string; dieType?: DieType; dieValue?: number; dieValue2?: number; /** A die's modifier, carried from card to card (v0.47.18). */ mod?: PresetModifier; /** How many times a die's usual size it is: the chest's giant d20 (v0.47.24). */ big?: number; /** A Hope and Fear pair whose Hope (or Fear) die is a d20 (owner, v0.50.8). */ hopeD20?: boolean; fearD20?: boolean }
 /** A token lying loose on the table (not stuck to a card). */
 export interface LoosePiece { key: string; token: TokenInfo; x: number; y: number }
 /** One piece of the supply: always on the table, a click throws out a copy. */
@@ -81,6 +81,9 @@ export interface TokenPiece {
   scale: number;
   /** An element token (v0.47.19). */
   element?: 'fire' | 'ice' | 'water' | 'spark';
+  /** A Hope and Fear pair's sides thrown as a d20 (owner, v0.50.8). */
+  hopeD20?: boolean;
+  fearD20?: boolean;
 }
 
 /** A card laid on the table, as the engine sees it. */
@@ -122,6 +125,10 @@ export interface TableDiceHandle {
   wish: (keys: string[]) => void;
   /** Roll a die where it lies (from the table menu). */
   rollPiece: (key: string) => void;
+  /** One die of a loose Hope and Fear pair, rolled on its own where it lies (owner, v0.50.8). */
+  rollSide: (key: string) => void;
+  /** A thrown Hope or Fear die made a d20, or a d12 again, where it lies (owner, v0.50.8). */
+  resizeRolled: (key: string, d20: boolean) => void;
   /** Use a control die: what it does, or its menu opened here. */
   useControl: (key: string, at?: { x: number; y: number }) => void;
 }
@@ -144,7 +151,8 @@ const chestApart = (p: { diceChest?: unknown; supply: SupplyPiece[] }) => !!p.di
 // a near-full throw from up to ~450 px away still strikes this hard.
 const CRIT_SPEED = 3500;
 /** What the dice chest throws out as it is scrolled, in this order and round again (owner, v0.50.6). */
-const SCROLL_DICE: DieType[] = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100'];
+// v0.50.8 (owner): the percentile pair and a Hope and Fear pair too, last.
+const SCROLL_DICE: DieType[] = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100', 'duality'];
 /** One of every die, as the dice chest offers them. */
 const DIE_KINDS: DieType[] = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100', 'duality'];
 const FACES_OF: Record<Shape, number> = { d4: 4, d6: 6, d8: 8, d10: 10, d12: 12, d20: 20 };
@@ -203,7 +211,7 @@ export function supHome(p: Places, i: number, keys: string[]): { x: number; y: n
 
 /** A token as the piece description the engine specs are built from. */
 function pieceOf(key: string, t: TokenInfo): TokenPiece {
-  return { key, card: '', lx: 0, ly: 0, kind: t.kind === 'die' ? 'die' : 'chip', dieType: t.dieType, value: t.dieValue, value2: t.dieValue2, color: tokenFill(t), scale: kindScale(t.kind) * (t.big ?? 1), element: tokenElement(t.kind) };
+  return { key, card: '', lx: 0, ly: 0, kind: t.kind === 'die' ? 'die' : 'chip', dieType: t.dieType, value: t.dieValue, value2: t.dieValue2, color: tokenFill(t), scale: kindScale(t.kind) * (t.big ?? 1), element: tokenElement(t.kind), hopeD20: t.hopeD20, fearD20: t.fearD20 };
 }
 
 /** The card back of the Deck of Many Things, painted once: deep plum, a gold frame, an eye in a star. */
@@ -288,7 +296,7 @@ export const TableDice = forwardRef<TableDiceHandle, {
   /** An anchored token die was rolled where it lies: its new values. */
   onTokenRolled: (key: string, value: number, value2?: number) => void;
   /** A die from the last roll was rolled again: its new value. */
-  onRerolled: (poolId: string, value: number) => void;
+  onRerolled: (poolId: string, value: number, type?: DieType) => void;
   /** A held piece was let go over this point (screen px); return true when that drop is handled. */
   onDropPiece: (key: string, clientX: number, clientY: number) => boolean;
   /** A token drawn on a card in the hand was pressed: take it off that card and say what it was. */
@@ -824,7 +832,7 @@ export const TableDice = forwardRef<TableDiceHandle, {
   const leaving = useRef(new Set<string>());
   const leave = (keys: string[], ms: number) => { for (const k of keys) leaving.current.add(k); setTimeout(() => { for (const k of keys) leaving.current.delete(k); }, ms + 400); };
   // Loose tokens: added where they were left, removed when they go onto a card or back to the supply.
-  const looseKey = props.loose.map((t) => `${t.key}:${t.token.kind}:${t.token.dieType ?? ''}:${t.token.color ?? ''}`).join('|');
+  const looseKey = props.loose.map((t) => `${t.key}:${t.token.kind}:${t.token.dieType ?? ''}:${t.token.color ?? ''}:${t.token.hopeD20 ? 'h' : ''}${t.token.fearD20 ? 'f' : ''}`).join('|');
   useEffect(() => {
     if (!engine) return;
     const want = new Set<string>();
@@ -834,6 +842,12 @@ export const TableDice = forwardRef<TableDiceHandle, {
         // One on its way into the chest or the supply is gone from the engine before it is gone from the list: never
         // made again where it lay (owner, v0.47.25: it flickered there for a frame).
         if (!engine.has(sp.spec.key) && !leaving.current.has(sp.spec.key)) engine.add(sp.spec, t.x + sp.dx, t.y, { face: sp.face, pop: true });
+        else {
+          // A side made a d20 (or a d12 again) is rebuilt where it lies, showing the same number where it has one.
+          const at = engine.state(sp.spec.key);
+          // The rebuild keeps the body but not its face: the face the token says is set again after it.
+          if (at?.shape && at.shape !== sp.spec.shape) { engine.add(sp.spec, at.x, at.y, { pop: true }); engine.setFace(sp.spec.key, Math.min(sp.spec.faces.length - 1, sp.face ?? at.top)); }
+        }
       }
     }
     for (const k of engine.keys()) if (k.startsWith('free:') && !want.has(k)) engine.remove(k);
@@ -935,14 +949,16 @@ export const TableDice = forwardRef<TableDiceHandle, {
     return Math.atan2((b.top + b.bottom) / 2 - y, (b.left + b.right) / 2 - x) + (Math.random() - 0.5) * 1.8;
   }, []);
   /** When a flung loose die lands, it keeps what it shows. */
-  const watchLoose = useCallback((key: string) => {
+  const watchLoose = useCallback((key: string, only?: string[]) => {
     const e = engineRef.current;
     const base = baseOf(key);
     const t = live.current.loose.find((l) => l.key === base);
     if (!e || !t || t.token.kind !== 'die') return;
     const parts = partsOf(key);
-    let left = parts.length;
-    for (const k of parts) {
+    // One side of a pair rolled alone (owner, v0.50.8): only it is waited for; the other keeps what it shows.
+    const moving = only ?? parts;
+    let left = moving.length;
+    for (const k of moving) {
       rolling.current.set(k, () => {
         if (--left > 0) return;
         const tops = parts.map((x) => e.state(x)?.top ?? 0);
@@ -1065,12 +1081,12 @@ export const TableDice = forwardRef<TableDiceHandle, {
     if (own) return { kind: 'control', key, action: own };
     if (key.startsWith('roll:')) {
       const die = rolled.current.get(key);
-      return die ? { kind: 'die', key, die: die.type as DieType } : { kind: 'toy', key };
+      return die ? { kind: 'die', key, die: die.type as DieType, value: die.value ?? undefined, side: die.side } : { kind: 'toy', key };
     }
     if (!key.startsWith('free:')) return undefined;
     const token = live.current.loose.find((l) => l.key === baseOf(key))?.token;
     if (!token) return undefined;
-    return token.kind === 'die' ? { kind: 'die', key, die: token.dieType ?? 'd6', value: token.dieValue, value2: token.dieValue2 } : { kind: 'token', key, token };
+    return token.kind === 'die' ? { kind: 'die', key, die: token.dieType ?? 'd6', value: token.dieValue, value2: token.dieValue2, side: token.dieType === 'duality' ? (key.endsWith(':f') ? 'fear' : 'hope') : undefined, hopeD20: token.hopeD20, fearD20: token.fearD20 } : { kind: 'token', key, token };
   }, []);
 
   // ---------------------------------------------------------------- the pointer: buttons, then pieces, then cards
@@ -1472,7 +1488,7 @@ export const TableDice = forwardRef<TableDiceHandle, {
       const { width: W, height: H } = size.current;
       const reach = mineReach(n);
       const huge = reach >= Math.hypot(W, H) * 0.85;
-      const scale = Math.min(2.4, 0.9 + n * 0.08);
+      const scale = Math.min(2.4, 0.9 + n * 0.035);
       const key = `mine:${Date.now().toString(36)}`;
       const m = mouthOf(from, scale);
       // Olive drab, or metallic black once it is big enough to take the whole table (owner).
@@ -2010,13 +2026,13 @@ export const TableDice = forwardRef<TableDiceHandle, {
           putAwayRef.current(pool.slice(0, 2), 'src:die');
           return;
         }
-        // v0.50.6 (owner): in order, d4 first and up to d100, then round again; a pause starts it from the d4.
+        // v0.50.6 (owner): in order, d4 first and up to Hope and Fear, then round again; a pause starts it from the d4.
         const now = performance.now();
         if (now - dieCycle.t > 2000) dieCycle.i = 0;
         dieCycle.t = now;
         const type = SCROLL_DICE[dieCycle.i++ % SCROLL_DICE.length];
         const m = mouthOf(at, 1);
-        fling(spawn({ kind: 'die', dieType: type, dieValue: 1 }, m.x, m.y), 900 + Math.random() * 500, undefined, m.ang);
+        fling(spawn({ kind: 'die', dieType: type, dieValue: 1, dieValue2: type === 'duality' ? 1 : undefined }, m.x, m.y), 900 + Math.random() * 500, undefined, m.ang);
         cue('spawner:toss', 'placeToken', { volume: 0.4, cents: 200 + Math.random() * 300 });
         holdMouth('src:die', 1000);
         return;
@@ -2180,7 +2196,7 @@ export const TableDice = forwardRef<TableDiceHandle, {
       if (!t) continue;
       const type = t.token.dieType ?? 'd6';
       if (type === 'duality') {
-        out.push({ id: `${base}:h`, type: 'd12', value: tops[0] + 1, side: 'hope', pairId: base }, { id: `${base}:f`, type: 'd12', value: tops[1] + 1, side: 'fear', pairId: base });
+        out.push({ id: `${base}:h`, type: t.token.hopeD20 ? 'd20' : 'd12', value: tops[0] + 1, side: 'hope', pairId: base }, { id: `${base}:f`, type: t.token.fearD20 ? 'd20' : 'd12', value: tops[1] + 1, side: 'fear', pairId: base });
         live.current.onLooseRolled(base, tops[0] + 1, tops[1] + 1);
       } else if (type === 'd100') {
         const v = tops[0] * 10 + tops[1];
@@ -2380,6 +2396,26 @@ export const TableDice = forwardRef<TableDiceHandle, {
     select: (keys) => { selection.current = keys; engine?.select(keys); },
     engine: () => engine,
     rollPiece: (key) => { if (key.startsWith('free:')) fling(key, 420 + Math.random() * 200); else rollInPlace(key); },
+    rollSide: (key) => {
+      const e = engineRef.current;
+      if (!e || !e.has(key)) return;
+      // It turns over where it lies, and its partner is held still: thrown, it knocked the other die and changed it too.
+      e.pin(partsOf(key).filter((k) => k !== key), 1800);
+      e.rollInPlace(key);
+      watchLoose(key, [key]);
+      cue('piece:reroll', 'gearScroll1', { volume: 0.3 });
+    },
+    resizeRolled: (key, d20) => {
+      const e = engineRef.current, d = rolled.current.get(key), at = e?.state(key);
+      if (!e || !d || !at) return;
+      const next: PoolDie = { ...d, type: d20 ? 'd20' : 'd12' };
+      const spec = rollSpecs(next, live.current.numberFinish)[0];
+      const face = Math.min(spec.faces.length - 1, at.top);
+      e.add(spec, at.x, at.y, { pop: true });
+      e.setFace(key, face);
+      rolled.current.set(key, { ...next, value: face + 1 });
+      live.current.onRerolled(d.id, face + 1, next.type);
+    },
     restyle: (keys, dress) => {
       if (!engine) return;
       for (const k of keys) {
@@ -2401,7 +2437,7 @@ export const TableDice = forwardRef<TableDiceHandle, {
       }
       settle.current([...groups.values()].flat());
     },
-  }), [engine, sendHome, homeOf, partsOf, waitFor, fling, rollInPlace, celebrate]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [engine, sendHome, homeOf, partsOf, waitFor, fling, rollInPlace, celebrate, watchLoose]); // eslint-disable-line react-hooks/exhaustive-deps
   const clear = (e: DiceEngine) => {
     for (const k of rolled.current.keys()) e.remove(k);
     rolled.current.clear();
@@ -2651,8 +2687,9 @@ function pieceSpecs(t: TokenPiece, finish: Finish): { spec: DieSpec; face?: numb
   const size = TOKEN_DIE_SIZE * t.scale;
   if (type === 'duality') {
     return [
-      { spec: { key: `${t.key}:h`, shape: 'd12', size, ...numberColours(finish, 'duality', 'hope'), finish, faces: Array.from({ length: 12 }, (_, i) => ({ text: String(i + 1) })) }, face: (t.value ?? 1) - 1, dx: -size * 0.55 },
-      { spec: { key: `${t.key}:f`, shape: 'd12', size, ...numberColours(finish, 'duality', 'fear'), finish, faces: Array.from({ length: 12 }, (_, i) => ({ text: String(i + 1) })) }, face: (t.value2 ?? 1) - 1, dx: size * 0.55 },
+      // Either side can be a d20 (owner, v0.50.8); a face past what the die has is shown as its highest.
+      { spec: { key: `${t.key}:h`, shape: t.hopeD20 ? 'd20' : 'd12', size, ...numberColours(finish, 'duality', 'hope'), finish, faces: Array.from({ length: t.hopeD20 ? 20 : 12 }, (_, i) => ({ text: String(i + 1) })) }, face: Math.min(t.hopeD20 ? 20 : 12, t.value ?? 1) - 1, dx: -size * 0.55 },
+      { spec: { key: `${t.key}:f`, shape: t.fearD20 ? 'd20' : 'd12', size, ...numberColours(finish, 'duality', 'fear'), finish, faces: Array.from({ length: t.fearD20 ? 20 : 12 }, (_, i) => ({ text: String(i + 1) })) }, face: Math.min(t.fearD20 ? 20 : 12, t.value2 ?? 1) - 1, dx: size * 0.55 },
     ];
   }
   if (type === 'd100') {

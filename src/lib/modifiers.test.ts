@@ -10,6 +10,7 @@ const ZERO: BaseStats = {
   attackRoll: 0,
   spellcastRoll: 0,
   damageRoll: 0,
+  multiWield: 0,
 };
 const src = (source: string, effects: CardEffect[]): EffectSource => ({ source, effects });
 

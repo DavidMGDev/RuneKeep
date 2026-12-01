@@ -22,7 +22,7 @@ const OPTIONS: { key: SortKey; label: string; hint: string }[] = [
   { key: 'color', label: 'Colour', hint: 'By hue, then by how light it is' },
   { key: 'title', label: 'Title', hint: 'A to Z' },
   { key: 'type', label: 'Card type', hint: 'A to Z' },
-  { key: 'group', label: 'Card type family', hint: 'Arsenal, Inventory, Notes, Character' },
+  { key: 'group', label: 'Card type family', hint: 'Domain, class, subclass, heritage, experiences, then the rest' },
   { key: 'length', label: 'Description length', hint: 'How much text the card carries' },
 ];
 

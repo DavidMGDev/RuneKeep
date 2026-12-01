@@ -486,6 +486,32 @@ sheet. Red carries identity, gold is the detail, near-black/ivory are the ground
 - The archive: Type and Domain hold one chip each, a domain narrows classes and subclasses too, and a right click on
   a chip clears everything (lit) or keeps only it (unlit). Double click reads a card; Shift or Ctrl and a click picks.
 
+## v0.50.8: pages keep still, the deck equips itself
+
+- The desktop header holds Back, the page name and the tabs (Home, Characters, Archive, Expansions, Campaigns, each with
+  its glyph). A page's own buttons sit in a row under it, so the tabs never move from page to page.
+- A screen reached by stepping back (the header's dismissTo) arms its Back guard after the browser's pop lands; armed
+  before it, the pop read as a Back press and Expansions bounced to Home.
+- The roster's summary shows every deck the character has, in the ring's order.
+- The Archive's domain filter keeps an expansion's class pages, features and subclasses whose class uses that domain,
+  and its grid leaves room inside its edges for a card that grows under the pointer.
+- A homebrew class is one Archive card (`assembleClasses`), its info cards its pages, paged in the side pane and the
+  full-size reader like a published class.
+- The dice chest's scroll runs d4 to d100 and then a Hope and Fear pair. Each die of a pair has its own right-click
+  section: reroll only it (it turns over where it lies, its partner held still), or make it a d20 without rolling.
+- Sort by card type family runs the character first: domain, class, subclass, ancestry, community, experiences.
+- A mine reaches 80 px and 18 more per token (was 120 and 85).
+- Table settings: Endless deck, Mark the ends and Sharp cards are The deck, on the Hand page (not part of a look);
+  Motion splits into moving, clicking and effects; the long Dice group is Control dice, Dice and supply, Chests.
+- A whole-picture ancestry can carry strike lines for each feature, drawn in a marker (drag on desktop, tap and nudge
+  on a phone). A mix strikes the dropped feature there, in the hand, on the table and in the large view.
+- MULTIPLE WIELDING is a flag modifier: with it a Two-Handed primary and a secondary go on together. Without it the
+  sheet refuses the pair either way round, and creation clears the secondary.
+- Desktop catalogue: weapons, armor, loot and consumables are cards in a grid like every other tab.
+- Equip all cards in carousel (the Cards die's menu) walks the hand, 260 ms a card, pitch climbing 150 cents a card and
+  coming round after nine. It passes cards already on, a second armor, a second weapon for a hand, Beastforms and stances.
+  A new hero is asked once, a second after the table is up, and the inventory goes on with the walk.
+
 ## v0.50.7: the hand is heavy, a click swells
 
 - Re-arranging round an endless deck's seam steps the held card past its neighbour; the hand turns with the new

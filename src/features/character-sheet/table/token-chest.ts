@@ -15,4 +15,5 @@ export function tokenRound(rnd: () => number = Math.random): TokenInfo[] {
   return TOKEN_STEPS.map((kind) => (rnd() < 0.3 ? { kind: 'color', color: TOKEN_COLORS[Math.floor(rnd() * TOKEN_COLORS.length)], big: kindScale(kind) } : { kind }));
 }
 /** How far a mine's blast reaches (px) for the tokens it was made of; past the screen it is a big one. */
-export const mineReach = (n: number) => 120 + 85 * n;
+// v0.50.8 (owner): far smaller, and far slower to grow (was 120 + 85 per token: twenty took the whole table).
+export const mineReach = (n: number) => 80 + 18 * n;

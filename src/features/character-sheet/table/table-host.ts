@@ -43,6 +43,8 @@ export interface TableHost extends Pick<Carousel,
   // What only a character's cards have: the row of buttons the phone draws under a focused card.
   showCardInfo?: Carousel['showCardInfo'];
   toggleCardModifiers?: Carousel['toggleCardModifiers'];
+  /** Equip All's one step (v0.50.8). A DM's table has none. */
+  equipStep?: Carousel['equipStep'];
   editNumberInput?: Carousel['editNumberInput'];
 }
 

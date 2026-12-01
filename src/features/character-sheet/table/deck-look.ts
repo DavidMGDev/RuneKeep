@@ -226,6 +226,15 @@ export const LOOK_PAGES: LookPage[] = [
         ],
       },
       {
+        // v0.50.8 (owner): what the deck is, with the hand, not with how it moves.
+        title: 'The deck',
+        controls: [
+          { kind: 'toggle', key: 'loop', label: 'Endless deck', help: 'After the last card comes the first again.' },
+          { kind: 'toggle', key: 'endDots', label: 'Mark the ends', help: 'A small gold dot just past the first and the last card, so you can tell where the hand ends. On an endless deck it marks where the last card meets the first.' },
+          { kind: 'toggle', key: 'sharp', label: 'Sharp cards', help: 'Every card at full quality all the time, so it reads well at any size. Heavy on slower computers: the hand can stutter.' },
+        ],
+      },
+      {
         title: 'Edges and fading',
         controls: [
           { kind: 'choice', key: 'edge', label: 'At the edges', help: 'What happens to cards near the ends of the row.', options: opts(['fade', 'Fade'], ['blur', 'Blur'], ['darken', 'Darken'], ['grey', 'Grey'], ['none', 'None']) },
@@ -264,20 +273,22 @@ export const LOOK_PAGES: LookPage[] = [
           { kind: 'range', key: 'wheel', label: 'Wheel step', help: 'Cards per notch of the mouse wheel.', min: 1, max: 6, step: 1 },
           { kind: 'range', key: 'snap', label: 'Settle speed', help: 'How quickly the hand comes to rest on a card.', min: 0.2, max: 3, step: 0.05 },
           { kind: 'range', key: 'flick', label: 'Flick', help: 'How far it keeps going after a quick drag.', min: 0, max: 3, step: 0.05 },
-          { kind: 'toggle', key: 'loop', label: 'Endless deck', help: 'After the last card comes the first again.' },
-          { kind: 'toggle', key: 'endDots', label: 'Mark the ends', help: 'A small gold dot just past the first and the last card, so you can tell where the hand ends. On an endless deck it marks where the last card meets the first.' },
         ],
       },
       {
-        title: 'Cards',
+        title: 'Clicking and hovering',
         controls: [
-          { kind: 'choice', key: 'switchFx', label: 'Changing deck', help: 'How a deck\'s cards arrive when you switch to it.', options: opts(['slide', 'Slide'], ['deal', 'Deal'], ['fade', 'Fade'], ['none', 'Instant']) },
-          { kind: 'toggle', key: 'physCarousel', label: 'Physical carousel', help: 'Dice and tokens knock into the cards in your hand: each hit flashes red and pushes the hand towards the nearer edge of the table, off it if hit enough, and it creeps back. Physical cards pass over it.' },
           { kind: 'toggle', key: 'clickTake', label: 'Click a card to take it', help: 'On: click any card in the hand to pull a copy out and lay it on the table. Off: a click does what Click a card says, and right click, Lay a copy on the table, takes one out.' },
           { kind: 'choice', key: 'centreClick', label: 'Click a card', help: 'When clicking does not take cards out. View opens any card you click; Equip and Nothing act on the middle card, and any other card slides to the middle first.', options: opts(['view', 'View it'], ['equip', 'Equip'], ['nothing', 'Nothing']) },
           { kind: 'range', key: 'hoverLift', label: 'Hover lift', help: 'How far a card rises under the pointer.', min: 0, max: 60, step: 1, unit: 'px' },
           { kind: 'range', key: 'hoverZoom', label: 'Hover zoom', help: 'How much a card grows under the pointer.', min: 1, max: 2.5, step: 0.01 },
-          { kind: 'toggle', key: 'sharp', label: 'Sharp cards', help: 'Every card at full quality all the time, so it reads well at any size. Heavy on slower computers: the hand can stutter.' },
+        ],
+      },
+      {
+        title: 'Effects',
+        controls: [
+          { kind: 'choice', key: 'switchFx', label: 'Changing deck', help: 'How a deck\'s cards arrive when you switch to it.', options: opts(['slide', 'Slide'], ['deal', 'Deal'], ['fade', 'Fade'], ['none', 'Instant']) },
+          { kind: 'toggle', key: 'physCarousel', label: 'Physical carousel', help: 'Dice and tokens knock into the cards in your hand: each hit flashes red and pushes the hand towards the nearer edge of the table, off it if hit enough, and it creeps back. Physical cards pass over it.' },
         ],
       },
     ],
@@ -297,21 +308,31 @@ export const LOOK_PAGES: LookPage[] = [
         ],
       },
       {
-        title: 'Dice',
+        title: 'Control dice',
         controls: [
           { kind: 'choice', key: 'controls', label: 'Controls', help: 'The deck die and the control dice, as dice to throw, as plain buttons, or hidden. Right click the table for them any time.', options: opts(['dice', 'Dice'], ['buttons', 'Buttons'], ['hidden', 'Hidden']) },
           { kind: 'choice', key: 'ctlMotion', label: 'Control dice move', help: 'Roll and tumble like real dice, or hop upright from place to place: thrown or knocked they jump, always showing their icon, and the deck die only turns when you change deck.', options: opts(['roll', 'Roll'], ['hop', 'Hop']) },
           { kind: 'range', key: 'ctlSize', label: 'Control dice size', help: 'How big the control dice are.', min: 0.6, max: 1.8, step: 0.05, unit: 'x' },
           { kind: 'range', key: 'catSize', label: 'Deck die size', help: 'How big the die that picks your deck is.', min: 0.6, max: 1.8, step: 0.05, unit: 'x' },
           { kind: 'choice', key: 'controlDice', label: 'Control dice', help: 'How the control dice are made.', options: opts(['obsidian', 'Obsidian'], ['gilded', 'Gilded'], ['ivory', 'Ivory']) },
+        ],
+      },
+      {
+        title: 'Dice and supply',
+        controls: [
           { kind: 'choice', key: 'numberDice', label: 'Rolling dice', help: 'How the dice you roll are made.', options: opts(['resin', 'Resin'], ['stone', 'Stone'], ['metal', 'Metal']) },
           { kind: 'choice', key: 'walls', label: 'Table edge', help: 'What the dice bounce off at the edge. Every choice stops them; Nothing just isn\'t drawn.', options: opts(['line', 'Hairline'], ['stone', 'Stone wall'], ['brass', 'Brass rail'], ['none', 'Nothing']) },
           { kind: 'toggle', key: 'autoReturn', label: 'Pieces go back', help: 'The supply and the control dice find their way back to their places a moment after they are rolled, thrown or knocked away.' },
+          { kind: 'toggle', key: 'tokenTray', label: 'Token supply', help: 'A token, a colour token and a die lying ready on the table. Click one to throw out a copy, scroll over it to change it.' },
+          { kind: 'toggle', key: 'domat', label: 'Deck of Many Things', help: 'The Deck of Many Things lying with the token supply. Turn it off to keep it off this table.' },
+        ],
+      },
+      {
+        title: 'Chests',
+        controls: [
           { kind: 'toggle', key: 'diceChest', label: 'Dice chest', help: 'The supply keeps its dice in a chest. Click it and it spits out one of every die; click the one you want (or select several and grab them) and the rest fade away.' },
           { kind: 'toggle', key: 'tokenChest', label: 'Token chest', help: 'The supply keeps its tokens in a small chest that works like the dice chest. Scroll down over it for tokens, smallest first; scroll up to put two back; right click and it swallows every token on the table and spits out a landmine.' },
           { kind: 'choice', key: 'chest', label: 'Chests', help: 'How the dice chest and the mimic look.', options: opts(['cute', 'Cute'], ['fang', 'Toothy']) },
-          { kind: 'toggle', key: 'tokenTray', label: 'Token supply', help: 'A token, a colour token and a die lying ready on the table. Click one to throw out a copy, scroll over it to change it.' },
-          { kind: 'toggle', key: 'domat', label: 'Deck of Many Things', help: 'The Deck of Many Things lying with the token supply. Turn it off to keep it off this table.' },
         ],
       },
       {
@@ -337,7 +358,9 @@ export const LOOK_PAGES: LookPage[] = [
 export const PLACE_KEYS = ['ctlX', 'ctlY', 'ctlDir', 'supX', 'supY', 'supDir', 'catX', 'catY', 'areaY', 'apart', 'hidden', 'locked'] as const;
 
 /** Settings that shape the hand; a ready-made look changes only these, never your table. */
-export const HAND_KEYS: (keyof DeckLook)[] = LOOK_PAGES.filter((p) => p.id === 'hand').flatMap((p) => p.groups.flatMap((g) => g.controls.map((c) => c.key)));
+// The deck's own settings live on the Hand page (v0.50.8) but are yours, not a look's: a ready-made hand never changes them.
+const DECK_OWN: (keyof DeckLook)[] = ['loop', 'endDots', 'sharp'];
+export const HAND_KEYS: (keyof DeckLook)[] = LOOK_PAGES.filter((p) => p.id === 'hand').flatMap((p) => p.groups.flatMap((g) => g.controls.map((c) => c.key))).filter((k) => !DECK_OWN.includes(k));
 
 /** Looks the panel offers ready made. The first is the default. */
 export const BUILTIN_LOOKS: { name: string; look: DeckLook }[] = [

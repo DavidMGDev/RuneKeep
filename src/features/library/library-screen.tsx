@@ -8,7 +8,7 @@
 import * as ImagePicker from 'expo-image-picker';
 import { type Href, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { AppScreen } from '@/components/app-screen';
@@ -18,6 +18,7 @@ import { PopupDialog } from '@/components/popup-dialog';
 import { RuneButton } from '@/components/rune-button';
 import { showToast } from '@/components/toast';
 import { CardEditor, type CardDraft } from '@/components/card-editor';
+import { StrikeMarker } from './strike-marker';
 import { endLeave, leaveThroughSpares, useBackGuard } from '@/hooks/use-back-guard';
 import { ColorPalette } from '@/components/color-palette';
 import { Overlay } from '@/components/overlay-host';
@@ -157,6 +158,8 @@ interface CardConfig {
   /** any card (v0.42.0): a category of its own for this card, instead of the arsenal. */
   functionCategory?: { key: string; label: string; icon?: string };
   ancestryEffectTrait?: 1 | 2;
+  /** v0.50.8: where a whole-picture ancestry's two features are, for a mixed ancestry's cross-out. */
+  strikes?: LibraryCard['strikes'];
   weapon?: WeaponSpec;
   armor?: ArmorSpec;
   /** generic 'Card': an optional custom plaque label typed by the user (Feature 6). */
@@ -170,7 +173,7 @@ interface CardConfig {
 }
 
 /** What a saved card says about itself, as the editor's config (the phone builds the same object inline). */
-const configOf = (c: LibraryCard): CardConfig => ({ advances: c.advances, contentType: c.contentType, domain: c.domain, level: c.level, className: c.className, linkSubclass: c.linkSubclass, classRole: c.classRole, subclass: c.subclass, spellcastTrait: c.spellcastTrait, classSpec: c.classSpec, functions: c.functions, functionCategory: c.functionCategory, tier: c.tier, ancestryEffectTrait: c.ancestryEffectTrait, weapon: c.weapon, armor: c.armor, typeLabel: c.typeLabel, plaque: c.plaque, typeSpec: c.typeSpec, customType: c.customType });
+const configOf = (c: LibraryCard): CardConfig => ({ advances: c.advances, contentType: c.contentType, domain: c.domain, level: c.level, className: c.className, linkSubclass: c.linkSubclass, classRole: c.classRole, subclass: c.subclass, spellcastTrait: c.spellcastTrait, classSpec: c.classSpec, functions: c.functions, functionCategory: c.functionCategory, tier: c.tier, ancestryEffectTrait: c.ancestryEffectTrait, strikes: c.strikes, weapon: c.weapon, armor: c.armor, typeLabel: c.typeLabel, plaque: c.plaque, typeSpec: c.typeSpec, customType: c.customType });
 
 /** Fresh config for a newly-chosen content type (Feature 5). */
 function defaultConfigFor(t: LibraryContentType): CardConfig {
@@ -407,7 +410,7 @@ function ChipEditor({ plaque, note, fallback, onChange }: {
 
 /** The per-type mechanical/config fields shown inside the card editor (its `extraField`). The content
  *  type is chosen up front (Feature 5), so this no longer offers a type switcher. */
-function ContentConfig({ config, onChange, card, siblings, onPickItems, onOpenCard, onWriteItem }: {
+function ContentConfig({ config, onChange, card, siblings, onPickItems, onOpenCard, onWriteItem, picture, desktop }: {
   config: CardConfig;
   onChange: (c: CardConfig) => void;
   /** The card being edited, for the class report. */
@@ -420,8 +423,12 @@ function ContentConfig({ config, onChange, card, siblings, onPickItems, onOpenCa
   onOpenCard: (id: string) => void;
   /** v0.42.7: make a plain named item for one of the class's three lists. */
   onWriteItem: (which: 'fixed' | 'choiceA' | 'choiceB') => void;
+  /** v0.50.8: the whole-card picture being edited now, if the card is one. */
+  picture?: () => string | null;
+  desktop?: boolean;
 }) {
   const set = (patch: Partial<CardConfig>) => onChange({ ...config, ...patch });
+  const [marking, setMarking] = useState<string | null>(null);
   /**
    * What this card may attach to (v0.42.1, owner).
    *
@@ -788,6 +795,39 @@ function ContentConfig({ config, onChange, card, siblings, onPickItems, onOpenCa
           <Text style={smallLabel}>Tier</Text><View style={chipRow}>{[1, 2, 3, 4].map((n) => <Chip key={n} label={`T${n}`} on={w.tier === n} onPress={() => setW({ tier: n as 1 | 2 | 3 | 4 })} />)}</View>
         </View>
       ) : null}
+      {t === 'ancestry' ? (
+        // v0.50.8 (owner): which feature the card's modifiers ride (a mixed ancestry drops them with it), and, on a
+        // whole-picture card, where each feature is so a mix can strike the right one through.
+        <View style={{ gap: 6 }}>
+          <Text style={smallLabel}>Its modifiers come from</Text>
+          <View style={chipRow}>
+            <Chip label="Feature 1" on={(config.ancestryEffectTrait ?? 1) === 1} onPress={() => set({ ancestryEffectTrait: 1 })} />
+            <Chip label="Feature 2" on={config.ancestryEffectTrait === 2} onPress={() => set({ ancestryEffectTrait: 2 })} />
+          </View>
+          <RuneButton
+            label={config.strikes ? `Mark the features (${config.strikes.a.length} and ${config.strikes.b.length} lines)` : 'Mark the features on the picture'}
+            kind="ghost"
+            dense
+            height={desktop ? 36 : 44}
+            onPress={() => {
+              const uri = picture?.() ?? null;
+              if (!uri) { showToast('Use a whole card image first. A card written out as text is crossed out by itself.', 'info'); return; }
+              playSfx('buttonTap');
+              setMarking(uri);
+            }}
+          />
+          {marking ? (
+            <StrikeMarker
+              image={marking}
+              initial={config.strikes}
+              owner={config.ancestryEffectTrait ?? 1}
+              desktop={!!desktop}
+              onSave={(strikes, owner) => { set({ strikes, ancestryEffectTrait: owner }); setMarking(null); }}
+              onClose={() => setMarking(null)}
+            />
+          ) : null}
+        </View>
+      ) : null}
       {t === 'armor' ? (
         <View style={{ gap: 6 }}>
           <CounterField label="Base armor score" value={a.baseScore} min={0} max={20} onChange={(baseScore) => setA({ baseScore })} />
@@ -1021,7 +1061,6 @@ let lastDeskPack: string | null = null;
 export function LibraryScreen() {
   const router = useRouter();
   const desktop = useDesktopPage();
-  const winW = useWindowDimensions().width;
   const [expansions, setExpansions] = useState<Expansion[] | null>(null);
   // Desktop: the pack you had open is open again when you come back (from campaign settings, the archive).
   const [selectedId, setSelectedIdState] = useState<string | null>(() => lastDeskPack); // only ever set on desktop
@@ -1098,6 +1137,8 @@ export function LibraryScreen() {
   const [deskMenu, setDeskMenu] = useState<{ at: MenuAt; spec: MenuSpec } | null>(null);
   const [deskSel, setDeskSel] = useState<Set<string>>(() => new Set());
   const editorBack = useRef<(() => void) | null>(null);
+  /** The card in the editor as it stands, unsaved (null when nothing has changed): the marker reads its picture. */
+  const liveDraft = useRef<CardDraft | null>(null);
   const addRef = useRef<View>(null);
   // v0.14.0: an incomplete subclass (missing Foundation / Specialization / Mastery) can still be saved
   // and enabled — but the player is told, both when they switch a pack on and when they open it.
@@ -1445,13 +1486,8 @@ export function LibraryScreen() {
         title="Card library"
         sideAnchor={LIB_LIST_W + 1}
         onBack={() => leaveThroughSpares(() => { if (router.canGoBack()) router.back(); else { router.replace('/'); endLeave(); } })}
-        // The list has both of these; the header repeats them only where it has room to (the nav comes first).
-        headerRight={winW >= 1300 ? (
-          <>
-            <RuneButton dm={dm} label="Import a file" kind="secondary" height={38} onPress={onImport} />
-            <RuneButton dm={dm} label="New expansion" kind="primary" height={38} onPress={() => { setSelectedId(null); setEditingCard(null); setMetaForm('new'); }} />
-          </>
-        ) : undefined}>
+        // v0.50.8: no header actions. The list already has Import and New expansion.
+        >
         <View style={{ flex: 1, flexDirection: 'row' }}>
           <View style={{ width: LIB_LIST_W, paddingRight: 18, borderRightWidth: 1, borderRightColor: 'rgba(218,162,73,0.22)' }}>
             <LibraryList
@@ -1555,7 +1591,7 @@ export function LibraryScreen() {
       const i = selected.cards.findIndex((x) => x.id === cardId);
       const c = selected.cards[i];
       if (!c) return;
-      setEditingCard({ index: i, config: { advances: c.advances, contentType: c.contentType, domain: c.domain, level: c.level, className: c.className, linkSubclass: c.linkSubclass, classRole: c.classRole, subclass: c.subclass, spellcastTrait: c.spellcastTrait, classSpec: c.classSpec, functions: c.functions, functionCategory: c.functionCategory, tier: c.tier, ancestryEffectTrait: c.ancestryEffectTrait, weapon: c.weapon, armor: c.armor, typeLabel: c.typeLabel, plaque: c.plaque, typeSpec: c.typeSpec, customType: c.customType } });
+      setEditingCard({ index: i, config: { advances: c.advances, contentType: c.contentType, domain: c.domain, level: c.level, className: c.className, linkSubclass: c.linkSubclass, classRole: c.classRole, subclass: c.subclass, spellcastTrait: c.spellcastTrait, classSpec: c.classSpec, functions: c.functions, functionCategory: c.functionCategory, tier: c.tier, ancestryEffectTrait: c.ancestryEffectTrait, strikes: c.strikes, weapon: c.weapon, armor: c.armor, typeLabel: c.typeLabel, plaque: c.plaque, typeSpec: c.typeSpec, customType: c.customType } });
     };
     /**
      * A written item, once it has been saved, lands in the list that asked for it.
@@ -1645,6 +1681,7 @@ export function LibraryScreen() {
         key={existing?.id ?? `new-${cfg.contentType}`}
         inline={desktop}
         backRef={editorBack}
+        draftRef={liveDraft}
         // v0.50.5 (owner): a class's banner is set on the class card itself.
         banner={cfg.contentType === 'class' && cfg.classSpec?.role !== 'page'}
         kindLabel={cfg.typeLabel || CONTENT_TYPE_LABEL[cfg.contentType]}
@@ -1771,6 +1808,8 @@ export function LibraryScreen() {
             onPickItems={setPickingItems}
             onOpenCard={openCardById}
             onWriteItem={setWritingItem}
+            desktop={desktop}
+            picture={() => { const d = liveDraft.current; return d ? (d.fullImage ? d.imageUri : null) : existing?.fullImage ? existing.imageUri ?? null : null; }}
             onChange={(config) => setEditingCard((s) => (s ? { ...s, config } : s))}
           />
         }
@@ -1868,6 +1907,8 @@ export function LibraryScreen() {
             spellcastTrait: cfg.contentType === 'subclass' ? cfg.spellcastTrait : undefined,
             tier: cfg.contentType === 'subclass' ? cfg.tier ?? 1 : undefined,
             ancestryEffectTrait: cfg.contentType === 'ancestry' ? cfg.ancestryEffectTrait : undefined,
+            // A picture's strike lines mean nothing once the card is written out as text again.
+            strikes: cfg.contentType === 'ancestry' && d.fullImage ? cfg.strikes : undefined,
             weapon: cfg.contentType === 'weapon' ? cfg.weapon : undefined,
             armor: cfg.contentType === 'armor' ? cfg.armor : undefined,
             fullImage: d.fullImage, // v0.34.8: the card IS the picture
@@ -2025,7 +2066,7 @@ export function LibraryScreen() {
               onEdit: (c) =>
                 setEditingCard({
                   index: selected.cards.findIndex((x) => x.id === c.id),
-                  config: { advances: c.advances, contentType: c.contentType, domain: c.domain, level: c.level, className: c.className, linkSubclass: c.linkSubclass, classRole: c.classRole, subclass: c.subclass, spellcastTrait: c.spellcastTrait, classSpec: c.classSpec, functions: c.functions, functionCategory: c.functionCategory, tier: c.tier, ancestryEffectTrait: c.ancestryEffectTrait, weapon: c.weapon, armor: c.armor, typeLabel: c.typeLabel, plaque: c.plaque, typeSpec: c.typeSpec, customType: c.customType },
+                  config: { advances: c.advances, contentType: c.contentType, domain: c.domain, level: c.level, className: c.className, linkSubclass: c.linkSubclass, classRole: c.classRole, subclass: c.subclass, spellcastTrait: c.spellcastTrait, classSpec: c.classSpec, functions: c.functions, functionCategory: c.functionCategory, tier: c.tier, ancestryEffectTrait: c.ancestryEffectTrait, strikes: c.strikes, weapon: c.weapon, armor: c.armor, typeLabel: c.typeLabel, plaque: c.plaque, typeSpec: c.typeSpec, customType: c.customType },
                 }),
               onShare: (cs) => {
                 // One card goes as a card (it can travel by NFC); several go as a pack of their own.
@@ -2199,7 +2240,7 @@ export function LibraryScreen() {
               const c = selected.cards[i];
               setReportFor(null);
               if (!c) return;
-              setEditingCard({ index: i, config: { advances: c.advances, contentType: c.contentType, domain: c.domain, level: c.level, className: c.className, linkSubclass: c.linkSubclass, classRole: c.classRole, subclass: c.subclass, spellcastTrait: c.spellcastTrait, classSpec: c.classSpec, functions: c.functions, functionCategory: c.functionCategory, tier: c.tier, ancestryEffectTrait: c.ancestryEffectTrait, weapon: c.weapon, armor: c.armor, typeLabel: c.typeLabel, plaque: c.plaque, typeSpec: c.typeSpec, customType: c.customType } });
+              setEditingCard({ index: i, config: { advances: c.advances, contentType: c.contentType, domain: c.domain, level: c.level, className: c.className, linkSubclass: c.linkSubclass, classRole: c.classRole, subclass: c.subclass, spellcastTrait: c.spellcastTrait, classSpec: c.classSpec, functions: c.functions, functionCategory: c.functionCategory, tier: c.tier, ancestryEffectTrait: c.ancestryEffectTrait, strikes: c.strikes, weapon: c.weapon, armor: c.armor, typeLabel: c.typeLabel, plaque: c.plaque, typeSpec: c.typeSpec, customType: c.customType } });
             }}
             onShare={() => { const cards = reportFor; setReportFor(null); doShare(cards); }}
             onClose={() => setReportFor(null)}

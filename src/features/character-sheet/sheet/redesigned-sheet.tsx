@@ -22,7 +22,8 @@ import { armSheetSpare, clearSheetSpare, endLeave, hasAppPredecessor, isLeavingS
 import { DesktopContext, useDesktop } from '@/hooks/use-desktop';
 import { box, SHEET_DESIGN_HEIGHT, SHEET_DESIGN_WIDTH } from '@/lib/design';
 import { type PipState, resolveHearts, resolvePips } from '@/lib/pips';
-import { type CharacterFile, type CustomCardDef, numberInputFor, toSheetCharacter } from '@/lib/character-file';
+import { type CharacterFile, type CustomCardDef, numberInputFor, sheetBreakdown, toSheetCharacter } from '@/lib/character-file';
+import { type Hold, wieldConflict } from '@/lib/wielding';
 import { CATALOG, cardById } from '@/data/catalog';
 import { CLASSES, classInfo, type ClassName } from '@/constants/identity';
 import { classExpansion } from '@/lib/expansions';
@@ -2542,6 +2543,13 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
     },
     [burstResources, pushToasts],
   );
+  /** How a card is held, when it is a weapon (official or homebrew); null for anything else. */
+  const holdOf = useCallback((x: string, file: CharacterFile): Hold | null => {
+    const id = catalogIdOf(x);
+    const w = weaponById(id) ?? libraryCardById(file, id)?.weapon;
+    return w ? { slot: w.slot, twoHanded: w.burden === 'Two-Handed' } : null;
+  }, []);
+  const isArmorCard = useCallback((x: string, file: CharacterFile) => { const id = catalogIdOf(x); return !!armorById(id) || !!libraryCardById(file, id)?.armor; }, []);
   const toggleOneFromRefs = useCallback(
     // v0.31.0: `cents` pitches this step's equip/unequip sound. A bulk run walks it up as cards come
     // on and down as they go off, so a cascade reads as one rising (or falling) run rather than the
@@ -2607,6 +2615,18 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
         } else {
           domainOverrideRef.current = 0;
         }
+        // v0.50.8 (owner): a Two-Handed weapon and a secondary weapon are never equipped together, unless an equipped card
+        // grants Multiple wielding.
+        const hold = holdOf(ref, file);
+        if (hold) {
+          const others = [...cur].map((x) => holdOf(x, file)).filter((h): h is Hold => !!h);
+          const why = wieldConflict(hold, others, sheetBreakdown(file).multiWield.total > 0);
+          if (why) {
+            playSfx('floatMenuClose');
+            if (force === undefined) pushNotice(why);
+            return;
+          }
+        }
         playSfx(isWs ? 'activateBeastform' : 'cardEnable', { cents });
         // Martial Form (#357): one active stance at a time — shifting into a stance ends the previous
         // one (the sheet rule: "…until you shift into another stance"). Direct switching is allowed.
@@ -2653,8 +2673,26 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
         if (notice) showToast(notice, 'info');
       }
     },
-    [applyFileToSheet, pushNotice, queueChoice, queueDepleted],
+    [applyFileToSheet, pushNotice, queueChoice, queueDepleted, holdOf],
   );
+  /**
+   * EQUIP ALL, one card at a time (owner, v0.50.8): the table walks its hand and asks for each card in turn. Nothing goes
+   * on twice: a card already on (a copy of one included) is passed by, and so are a second armor, a second weapon for a
+   * hand that has one, a Beastform and a stance. The pitch climbs a step per card and comes round again.
+   */
+  const onEquipStep = useCallback((id: string, n: number) => {
+    const file = fileRef.current;
+    if (!file) return false;
+    const ref = refOf(id, file);
+    const on = file.enabledCardIds ?? [];
+    if (on.includes(ref) || isWildshapeId(ref) || isMartialStanceId(ref)) return false;
+    if (isArmorCard(ref, file) && on.some((x) => isArmorCard(x, file))) return false;
+    const hold = holdOf(ref, file);
+    if (hold && on.some((x) => holdOf(x, file)?.slot === hold.slot)) return false;
+    withIntent({ kind: 'equip', label: 'Equipped all cards' });
+    toggleOneFromRefs(id, 'on', (n % 9) * 150);
+    return (fileRef.current?.enabledCardIds ?? []).includes(ref);
+  }, [holdOf, isArmorCard, toggleOneFromRefs, withIntent]);
   // v0.26.0: is anything modal open? The keyboard scheme keeps its hands off the carousel when so.
   const anyOverlay = !!(floatKind || cardInfoId || editCardId || emptyPanel || incoming || moveReq || depletedId || newCardCat || choiceReq);
   const onToggleCard = useCallback((id: string) => toggleOneFromRefs(id), [toggleOneFromRefs]);
@@ -3192,7 +3230,7 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
     );
   return (
     <AccentProvider>
-      <CarouselProvider decks={carouselDecks} categoryMeta={categoryMeta} ring={ring} validRing={validRing} originIndices={originIndices} enabledIds={enabledIds} cardStates={cardStates} crossOuts={crossOuts} onToggleCard={onToggleCard} onToggleCardModifiers={onToggleCardModifiers} onExpandClassCard={(id, cat) => setExpandingClass({ cat, id })} onEditNumberInput={setNumberCardId} onShowCardInfo={file ? setCardInfoId : undefined} onLeaveFullscreen={() => { domainOverrideRef.current = 0; }} cardTokens={cardTokens} tokenColor={file?.tokenColor} tokenDrawerX={file?.tokenDrawerX} onPlaceToken={placeToken} onRemoveToken={removeToken} onUpdateToken={updateToken} onSetTokenColor={setTokenColor} onMoveTokenDrawer={moveTokenDrawer} onReorderCards={file ? onReorderCards : undefined} onCardAction={onCardAction} nfcAvailable={nfcModulesPresent()} isCardFavorited={isCardFavoritedFn} onEmptyFavorites={() => pushNotice('Add a card to favorites!')} onEmptyOpen={() => setEmptyPanel('root')} apiRef={carouselApiRef}>
+      <CarouselProvider decks={carouselDecks} categoryMeta={categoryMeta} ring={ring} validRing={validRing} originIndices={originIndices} enabledIds={enabledIds} cardStates={cardStates} crossOuts={crossOuts} onToggleCard={onToggleCard} onEquipStep={file ? onEquipStep : undefined} onToggleCardModifiers={onToggleCardModifiers} onExpandClassCard={(id, cat) => setExpandingClass({ cat, id })} onEditNumberInput={setNumberCardId} onShowCardInfo={file ? setCardInfoId : undefined} onLeaveFullscreen={() => { domainOverrideRef.current = 0; }} cardTokens={cardTokens} tokenColor={file?.tokenColor} tokenDrawerX={file?.tokenDrawerX} onPlaceToken={placeToken} onRemoveToken={removeToken} onUpdateToken={updateToken} onSetTokenColor={setTokenColor} onMoveTokenDrawer={moveTokenDrawer} onReorderCards={file ? onReorderCards : undefined} onCardAction={onCardAction} nfcAvailable={nfcModulesPresent()} isCardFavorited={isCardFavoritedFn} onEmptyFavorites={() => pushNotice('Add a card to favorites!')} onEmptyOpen={() => setEmptyPanel('root')} apiRef={carouselApiRef}>
        {/* v0.29.1: the south wedge is CHARACTERS, the way out. It is not an interface, it raises the
            SAME leave confirm the back button already uses rather than adding a second prompt that
            could drift from it. */}
@@ -3305,7 +3343,7 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
               {/* #276 item 4: stay mounted while editing a card from fullscreen so it remains fullscreen
                   behind the editor — only the full-screen INTERFACES (level/cards/New Card) unload it. */}
               {desktop ? (
-                <PlayTable onReady={onTableReady} characterId={file?.id ?? 'local'} dice={{ up: diceUp, onToggle: toggleDice, handleRef: trayRef, presets: { presets: deskPresets, trayDice, cardVars: presetCardVars, onWrite: writePreset, onPlay: playPreset, onOpenChange: setPresetModal, resolve: resolvePreset } }} sortFile={file ?? undefined} onSortOpen={setDeskSortOpen} overlay={desktopModal} backRef={desktopBackRef} onOpen={openFromTable} editCard={{ can: (id) => editableIds.has(id), open: setEditCardId }} />
+                <PlayTable onReady={onTableReady} characterId={file?.id ?? 'local'} dice={{ up: diceUp, onToggle: toggleDice, handleRef: trayRef, presets: { presets: deskPresets, trayDice, cardVars: presetCardVars, onWrite: writePreset, onPlay: playPreset, onOpenChange: setPresetModal, resolve: resolvePreset } }} sortFile={file ?? undefined} onSortOpen={setDeskSortOpen} overlay={desktopModal} backRef={desktopBackRef} onOpen={openFromTable} editCard={{ can: (id) => editableIds.has(id), open: setEditCardId }} askEquipAll={file?.askEquipAll ? () => { const cur = fileRef.current; if (cur) applyFileToSheet({ ...cur, askEquipAll: undefined }); } : undefined} />
               ) : floatKind === 'level' || floatKind === 'cards' || floatKind === 'custom' ? null : <CardCarousel />}
               {desktop || floatKind === 'level' || floatKind === 'cards' || floatKind === 'custom' ? null : (
                 <CarouselTokenBoard onEditCard={setEditCardId} onDeleteCard={(id) => onDeleteCards([id])} editableIds={editableIds} />

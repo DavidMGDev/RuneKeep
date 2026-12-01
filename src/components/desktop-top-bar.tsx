@@ -1,8 +1,8 @@
 import { useNavigationState } from '@react-navigation/native';
 import { type Href, usePathname, useRouter } from 'expo-router';
-import { forwardRef, type ReactNode, useState } from 'react';
+import { forwardRef, useState } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
-import Svg, { Polyline } from 'react-native-svg';
+import Svg, { Polygon, Polyline } from 'react-native-svg';
 
 import { ChamferBox } from '@/components/chamfer-box';
 import { Body, Display, Rune } from '@/constants/theme';
@@ -10,20 +10,36 @@ import { leaveThroughSpares } from '@/hooks/use-back-guard';
 import { playSfx } from '@/lib/sfx';
 
 /** The places a desktop page can always reach in one click. */
-const NAV: { label: string; href: string; route: string; match: (p: string) => boolean }[] = [
-  { label: 'Home', href: '/', route: 'index', match: (p) => p === '/' },
-  { label: 'Characters', href: '/characters', route: 'characters', match: (p) => p === '/characters' || p === '/create' },
-  { label: 'Cards', href: '/library', route: 'library', match: (p) => p === '/library' },
-  { label: 'Archive', href: '/gallery', route: 'gallery', match: (p) => p === '/gallery' },
-  { label: 'Campaigns', href: '/parties', route: 'parties', match: (p) => ['/parties', '/sessions', '/party', '/party-overview'].includes(p) },
+// v0.50.8 (owner): the Archive sits beside Characters, and the homebrew hub is named for what it holds.
+const NAV: { label: string; href: string; route: string; icon: NavIcon; match: (p: string) => boolean }[] = [
+  { label: 'Home', href: '/', route: 'index', icon: 'home', match: (p) => p === '/' },
+  { label: 'Characters', href: '/characters', route: 'characters', icon: 'characters', match: (p) => p === '/characters' || p === '/create' },
+  { label: 'Archive', href: '/gallery', route: 'gallery', icon: 'archive', match: (p) => p === '/gallery' },
+  { label: 'Expansions', href: '/library', route: 'library', icon: 'expansions', match: (p) => p === '/library' },
+  { label: 'Campaigns', href: '/parties', route: 'parties', icon: 'campaigns', match: (p) => ['/parties', '/sessions', '/party', '/party-overview'].includes(p) },
 ];
+type NavIcon = 'home' | 'characters' | 'archive' | 'expansions' | 'campaigns';
+
+/** The tab's glyph, drawn in the menu's line style (the home screen's helm, fanned cards and banner). */
+function NavGlyph({ icon, color }: { icon: NavIcon; color: string }) {
+  const s = { fill: 'none', stroke: color, strokeWidth: 1.8, strokeLinejoin: 'miter' as const };
+  return (
+    <Svg width={16} height={16} viewBox="0 0 24 24">
+      {icon === 'home' ? <><Polygon points="3,11 12,3 21,11" {...s} /><Polyline points="6,9 6,21 18,21 18,9" {...s} /><Polyline points="10,21 10,15 14,15 14,21" {...s} /></>
+        : icon === 'characters' ? <><Polygon points="12,2 21,6 21,13 12,22 3,13 3,6" {...s} /><Polyline points="8,10 12,14 16,10" {...s} /></>
+        : icon === 'archive' ? <><Polygon points="4,7 14,4 17,17 7,20" {...s} /><Polygon points="11,6 20,7 19,20 10,19" {...s} /></>
+        : icon === 'expansions' ? <><Polygon points="5,3 16,3 19,6 19,21 5,21" {...s} /><Polyline points="12,9 12,17" {...s} /><Polyline points="8,13 16,13" {...s} /></>
+        : <><Polyline points="5,22 5,2" {...s} /><Polygon points="5,3 20,3 16,8 20,13 5,13" {...s} /></>}
+    </Svg>
+  );
+}
 
 /**
  * The desktop pages' header (v0.45.0), in place of the phone's gold frame: Back, the page's name, a small menu
- * of where else you can go (the current place lit), and the page's own actions on the right. It sits on a
+ * of where else you can go (the current place lit), and nothing else: a page's own actions sit in a row under it (v0.50.8), so the tabs never move. It sits on a
  * hairline, the way the desktop mockup's pages do.
  */
-export const DesktopTopBar = forwardRef<View, { title: string; onBack?: () => void; right?: ReactNode; navGuard?: (go: () => void) => void; navReplace?: boolean; hideNav?: boolean }>(function DesktopTopBar({ title, onBack, right, navGuard, navReplace, hideNav }, ref) {
+export const DesktopTopBar = forwardRef<View, { title: string; onBack?: () => void; navGuard?: (go: () => void) => void; navReplace?: boolean; hideNav?: boolean }>(function DesktopTopBar({ title, onBack, navGuard, navReplace, hideNav }, ref) {
   const pathname = usePathname();
   const router = useRouter();
   const inStack = useNavigationState((st) => st?.routes?.map((r) => r.name) ?? []);
@@ -48,10 +64,9 @@ export const DesktopTopBar = forwardRef<View, { title: string; onBack?: () => vo
       <View style={{ flex: 1 }} />
       {hideNav ? null : <View accessibilityRole={'navigation' as never} style={{ flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: compact ? 0 : 4 }}>
         {NAV.map((n) => (
-          <NavLink key={n.href} compact={compact} label={n.label} active={n.match(pathname)} onPress={() => goTo(n)} />
+          <NavLink key={n.href} compact={compact} label={n.label} icon={n.icon} active={n.match(pathname)} onPress={() => goTo(n)} />
         ))}
       </View>}
-      {right ? <View style={{ flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: compact ? 8 : 10, marginLeft: compact ? 0 : 8 }}>{right}</View> : null}
     </View>
   );
 });
@@ -73,7 +88,7 @@ function BackButton({ onPress }: { onPress: () => void }) {
   );
 }
 
-function NavLink({ label, active, onPress, compact }: { label: string; active: boolean; onPress: () => void; compact?: boolean }) {
+function NavLink({ label, icon, active, onPress, compact }: { label: string; icon: NavIcon; active: boolean; onPress: () => void; compact?: boolean }) {
   const [hover, setHover] = useState(false);
   return (
     <Pressable
@@ -84,7 +99,10 @@ function NavLink({ label, active, onPress, compact }: { label: string; active: b
       accessibilityState={{ selected: active }}
       accessibilityLabel={active ? `${label}, current page` : label}
       style={{ paddingHorizontal: compact ? 8 : 12, paddingVertical: 8 }}>
-      <Text style={{ color: active ? Rune.ivory : hover ? Rune.goldBright : Rune.goldText, fontSize: 12, fontFamily: Body.bold, letterSpacing: 1.6, textTransform: 'uppercase' }}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+        <NavGlyph icon={icon} color={active ? Rune.goldBright : hover ? Rune.goldBright : Rune.goldEdge} />
+        <Text style={{ color: active ? Rune.ivory : hover ? Rune.goldBright : Rune.goldText, fontSize: 12, fontFamily: Body.bold, letterSpacing: 1.6, textTransform: 'uppercase' }}>{label}</Text>
+      </View>
       <View style={{ height: 2, marginTop: 5, backgroundColor: active ? Rune.red : hover ? 'rgba(224,181,99,0.5)' : 'transparent' }} />
     </Pressable>
   );

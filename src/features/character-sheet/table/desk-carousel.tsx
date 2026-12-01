@@ -27,6 +27,8 @@ export interface TableCard {
   faces?: { thumb?: number | { uri: string }; source?: number | { uri: string }; custom?: ReactNode }[];
   /** Drawn over the card (the equipped corner, tokens, a struck trait). */
   overlay?: ReactNode;
+  /** A mixed ancestry's struck trait on its own, so the card read large still shows it (owner, v0.50.8). */
+  strike?: ReactNode;
   /** A card with controls on it (a counter), drawn live where it lies on the table so they can be used there. */
   live?: ReactNode;
 }

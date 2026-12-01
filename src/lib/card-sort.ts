@@ -37,6 +37,28 @@ export interface SortEntry {
 /** The type picker's own order, so "by category" reads the way the picker does rather than A to Z. */
 export const GROUP_ORDER = ['Arsenal', 'Inventory', 'Notes', 'Character', 'Custom'];
 
+/**
+ * The character first, in the order you build one (owner, v0.50.8): domain cards (Ability, Spell, Grimoire), the class,
+ * the subclass, ancestry, community, experiences, then anything else about the character. Everything after that goes by
+ * {@link GROUP_ORDER}: weapons and the rest of the arsenal, the inventory, notes, custom types.
+ */
+export const CHARACTER_TYPES: string[][] = [
+  ['domain', 'ability', 'spell', 'grimoire'],
+  ['class', 'class feature', 'hope feature'],
+  ['subclass', 'foundation', 'specialization', 'mastery'],
+  ['ancestry'],
+  ['community'],
+  ['experience'],
+];
+const familyRank = (e: SortEntry): number => {
+  const t = e.type.trim().toLowerCase();
+  const i = CHARACTER_TYPES.findIndex((ts) => ts.includes(t));
+  if (i >= 0) return i;
+  if (e.group === 'Character') return CHARACTER_TYPES.length;
+  const g = GROUP_ORDER.indexOf(e.group);
+  return CHARACTER_TYPES.length + 1 + (g < 0 ? GROUP_ORDER.length : g);
+};
+
 // ---------------------------------------------------------------------------------------- colour
 
 export interface ColorRank {
@@ -116,8 +138,8 @@ function compareKey(key: SortKey, a: SortEntry, b: SortEntry): number {
   if (key === 'title') return cmpStr(titleKey(a.title), titleKey(b.title));
   if (key === 'type') return cmpStr(a.type.trim().toLowerCase(), b.type.trim().toLowerCase());
   if (key === 'group') {
-    const ia = GROUP_ORDER.indexOf(a.group), ib = GROUP_ORDER.indexOf(b.group);
-    if (ia !== ib) return (ia < 0 ? GROUP_ORDER.length : ia) - (ib < 0 ? GROUP_ORDER.length : ib);
+    const ra = familyRank(a), rb = familyRank(b);
+    if (ra !== rb) return ra - rb;
     return cmpStr(a.type.trim().toLowerCase(), b.type.trim().toLowerCase());
   }
   return a.length - b.length;

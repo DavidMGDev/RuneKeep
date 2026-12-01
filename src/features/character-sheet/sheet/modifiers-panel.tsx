@@ -25,7 +25,8 @@ export function ModifiersPanel({ file, onClose, header }: { file: CharacterFile;
           Equip a card and its modifiers appear here, layered on your base stats.
         </Text>
       ) : null}
-      {EFFECT_TARGETS.map((t) => (
+      {/* Multiple wielding is a switch, not a stat: it shows only once a card grants it (v0.50.8). */}
+      {EFFECT_TARGETS.filter((t) => t !== 'multiWield' || sheet[t].total > 0).map((t) => (
         <StatCard key={t} label={TARGET_LABEL[t]} b={sheet[t]} />
       ))}
       {/* v0.14.0: Experiences are per-instance, so they can't be rows of the target-keyed breakdown —

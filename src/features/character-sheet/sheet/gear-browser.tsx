@@ -1,4 +1,4 @@
-import { type FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FC, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { type SvgProps } from 'react-native-svg';
 
@@ -14,7 +14,7 @@ import { ALL_ARMOR, ALL_PRIMARY_WEAPONS, ALL_SECONDARY_WEAPONS } from '@/data/eq
 import { ALL_LOOT, lootTable } from '@/data/loot-data';
 import { matchesQuery, rollMatches } from '@/lib/gear-search';
 import { CLASS_CARDS } from '@/features/create/components/class-cards';
-import { ForgedCard } from '@/features/create/components/forged-card';
+import { ForgedArmorCard, ForgedCard, ForgedLootCard, ForgedWeaponCard } from '@/features/create/components/forged-card';
 import { StraightCarousel, type StraightCarouselHandle, type StraightItem } from '@/features/create/components/straight-carousel';
 import { CATALOG } from '@/data/catalog';
 import { catalogFor, classExpansion } from '@/lib/expansions';
@@ -290,11 +290,11 @@ export function GearBrowser({ acquiredIds, enabledExpansionIds, itemsOnly, onAdd
   }, [cat, table, allowedExp, onAdd, multi, onClose]);
 
   /** `card` is set for a HOMEBREW row, which is added through onAddCustom rather than by catalog id. */
-  type Row = { id: string; name: string; sub: string; /** v0.43.0: everything this row can be found BY, as one string. See `lib/gear-search`. */ search: string; effects?: CardEffect[]; card?: LibraryCard };
+  type Row = { id: string; name: string; sub: string; /** v0.43.0: everything this row can be found BY, as one string. See `lib/gear-search`. */ search: string; effects?: CardEffect[]; card?: LibraryCard; /** Its card, for the desktop catalogue's grid (v0.50.8). */ face?: ReactNode };
   // v0.19.2 item 5: HF (Hope and Fear) equipment shows only when the pack is enabled for this character.
   const expOk = useCallback((exp?: string) => !exp || allowedExp.has(exp), [allowedExp]);
   const rows: Row[] = useMemo(() => {
-    const custom = (c: LibraryCard, sub: string, extra = ''): Row => ({ id: c.id, name: c.title || 'Untitled', sub, search: `${c.title} ${sub} ${extra} ${c.text ?? ''}`, effects: libraryCardEffects(c), card: c });
+    const custom = (c: LibraryCard, sub: string, extra = ''): Row => ({ id: c.id, name: c.title || 'Untitled', sub, search: `${c.title} ${sub} ${extra} ${c.text ?? ''}`, effects: libraryCardEffects(c), card: c, face: desktopSheet ? <LibraryForgedCard card={c} pack={records} /> : undefined });
     if (cat === 'weapon') {
       /**
        * HOW MANY HANDS (v0.43.0, owner).
@@ -310,6 +310,7 @@ export function GearBrowser({ acquiredIds, enabledExpansionIds, itemsOnly, onAdd
         sub: `${w.slot === 'secondary' ? 'Secondary · ' : ''}${w.trait} · ${w.range} · ${w.damage} ${w.damageType} · ${w.burden}`,
         search: `${w.name} ${w.trait} ${w.range} ${w.damage} ${w.damageType} ${w.burden} ${w.kind} ${w.slot} tier ${w.tier} ${w.feature?.name ?? ''} ${w.feature?.text ?? ''}`,
         effects: w.effects,
+        face: desktopSheet ? <ForgedWeaponCard weapon={w} /> : undefined,
       })) : [];
       // A homebrew weapon carries a tier of its own, so it files under the same tier tabs.
       const mine = wantHomebrew ? recordWeapons.filter((c) => (c.weapon?.tier ?? 1) === tier).map((c) => custom(c, c.weapon ? `Homebrew · ${c.weapon.trait} · ${c.weapon.range} · ${c.weapon.damage} ${c.weapon.damageType} · ${c.weapon.burden}` : 'Homebrew weapon', c.weapon ? `${c.weapon.kind} ${c.weapon.slot} tier ${c.weapon.tier}` : '')) : [];
@@ -322,6 +323,7 @@ export function GearBrowser({ acquiredIds, enabledExpansionIds, itemsOnly, onAdd
         sub: `Thresholds ${a.thresholds} · Score ${a.baseScore}`,
         search: `${a.name} thresholds ${a.thresholds} score ${a.baseScore} tier ${a.tier} ${a.feature?.name ?? ''} ${a.feature?.text ?? ''}`,
         effects: a.effects,
+        face: desktopSheet ? <ForgedArmorCard armor={a} /> : undefined,
       })) : [];
       const mine = wantHomebrew ? recordArmor.filter((c) => (c.armor?.tier ?? 1) === tier).map((c) => custom(c, c.armor ? `Homebrew · Thresholds ${c.armor.thresholds} · Score ${c.armor.baseScore}` : 'Homebrew armor', c.armor ? `tier ${c.armor.tier}` : '')) : [];
       return [...official, ...mine];
@@ -335,13 +337,14 @@ export function GearBrowser({ acquiredIds, enabledExpansionIds, itemsOnly, onAdd
         // Both spellings of the roll, so "3" and "03" are the same question.
         search: `${l.name} roll ${l.roll} ${parseInt(l.roll, 10)} table ${lootTable(l)} ${l.text}`,
         effects: l.effects,
+        face: desktopSheet ? <ForgedLootCard loot={l} /> : undefined,
       })) : [];
       // Loose homebrew (an item, or a card with no other home) rides Loot rather than a tab of its own.
       const mine = wantHomebrew && cat === 'loot' ? recordLoose.map((c) => custom(c, `Homebrew · ${(c.text ?? '').split('\n')[0] || 'Card'}`)) : [];
       return [...official, ...mine];
     }
     return [];
-  }, [cat, tier, expOk, wantOfficial, wantHomebrew, recordWeapons, recordArmor, recordLoose]);
+  }, [cat, tier, expOk, wantOfficial, wantHomebrew, recordWeapons, recordArmor, recordLoose, desktopSheet, records]);
   /** The rows the search box leaves standing. An empty query leaves all of them (see `lib/gear-search`). */
   const shownRows = useMemo(() => rows.filter((r) => matchesQuery(r.search, query)), [rows, query]);
 
@@ -405,7 +408,7 @@ export function GearBrowser({ acquiredIds, enabledExpansionIds, itemsOnly, onAdd
         isCardKind={isCardKind}
         items={items}
         ready={recordsReady}
-        rows={shownRows.map((r) => ({ id: r.id, name: r.name, sub: r.sub, eff: effSummary(r.effects) }))}
+        rows={shownRows.map((r) => ({ id: r.id, name: r.name, sub: r.sub, eff: effSummary(r.effects), face: r.face }))}
         query={query}
         onQuery={setQuery}
         acquired={acquiredIds}
@@ -416,7 +419,7 @@ export function GearBrowser({ acquiredIds, enabledExpansionIds, itemsOnly, onAdd
           playSfx('cardSelect');
           if (!multi) onClose();
         }}
-        onAddRow={(id) => { const r = shownRows.find((x) => x.id === id); if (r?.card) handOut(r.card); else onAdd(id); playSfx('cardSelect', { volume: 0.6 }); }}
+        onAddRow={(id) => { const r = shownRows.find((x) => x.id === id); if (r?.card) handOut(r.card); else onAdd(id); playSfx('cardSelect', { volume: 0.6 }); if (!multi) onClose(); }}
         multi={multi}
         onMulti={() => setMulti((m) => !m)}
         onRollPad={cat === 'loot' || cat === 'consumable' ? () => setRollPad(true) : undefined}

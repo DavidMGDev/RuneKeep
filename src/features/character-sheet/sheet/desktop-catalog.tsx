@@ -7,7 +7,7 @@
  * Everything it shows and does comes from the catalogue itself (`GearBrowser`): the same tabs, domains, tiers,
  * homebrew filter, search, roll pad and multi-card mode. Only the layout is desktop's own.
  */
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { ArtImage } from '@/components/art-image';
@@ -21,7 +21,7 @@ import type { StraightItem } from '@/features/create/components/straight-carouse
 import { SectionDivider } from '@/features/create/create-ui';
 import { playSfx } from '@/lib/sfx';
 
-export interface CatalogRow { id: string; name: string; sub: string; eff?: string }
+export interface CatalogRow { id: string; name: string; sub: string; eff?: string; /** Its card (v0.50.8): gear shows as cards too, not a list of names. */ face?: ReactNode }
 
 /** A card at any width: its art, or its live face scaled from the size it is drawn at. */
 function CardPic({ item, width }: { item: StraightItem; width: number }) {
@@ -92,9 +92,12 @@ export function DesktopCatalog(p: {
   onClose: () => void;
 }) {
   const [pick, setPick] = useState<string | null>(null);
+  // v0.50.8 (owner): weapons, armor, loot and consumables are a gallery of their cards too, like every other tab.
+  const grid: StraightItem[] = useMemo(() => (p.isCardKind ? p.items : p.rows.map((r) => ({ id: r.id, custom: r.face }))), [p.isCardKind, p.items, p.rows]);
+  const pickedRow = p.isCardKind ? undefined : p.rows.find((r) => r.id === pick) ?? p.rows[0];
   // A new tab or filter starts with its first card picked.
-  useEffect(() => { setPick(p.items[0]?.id ?? null); }, [p.cat, p.domain, p.source, p.items.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const picked = p.items.find((i) => i.id === pick) ?? p.items[0];
+  useEffect(() => { setPick(grid[0]?.id ?? null); }, [p.cat, p.domain, p.tier, p.source, grid.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const picked = grid.find((i) => i.id === pick) ?? grid[0];
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const tabLabel = p.tabs.find((t) => t.key === p.cat)?.label ?? '';
   const subtitle = p.isCardKind ? `${p.items.length} card${p.items.length === 1 ? '' : 's'}. Click one to see it, then add it.` : `${p.rows.length} to choose from.`;
@@ -169,48 +172,29 @@ export function DesktopCatalog(p: {
 
           {/* The cards, all at once; or the gear, as rows. */}
           <View style={{ flex: 1 }}>
-            {p.isCardKind ? (
-              p.items.length === 0 ? (
-                !p.ready ? <View style={{ height: 200 }}><LoadingScreen label="Opening the catalogue" /></View>
-                  : <Text style={{ color: Rune.muted, fontSize: 14, fontFamily: Body.medium, textAlign: 'center', marginTop: 40 }}>Nothing here yet. Try another category.</Text>
-              ) : (
-                <ScrollView contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18, paddingBottom: 36 }} showsVerticalScrollIndicator={false}>
-                  {p.items.map((it) => {
-                    const on = picked?.id === it.id;
-                    const has = p.acquired.has(it.id);
-                    return (
-                      <Pressable key={it.id} onPress={() => { playSfx('cardSelect', { volume: 0.4 }); setPick(it.id); }} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Card ${it.id}${has ? ', already added' : ''}`}>
-                        {({ hovered }: { hovered?: boolean }) => (
-                          <View style={{ padding: 3, borderWidth: 2, borderColor: on ? Rune.red : hovered ? 'rgba(224,181,99,0.7)' : 'transparent', transform: [{ translateY: hovered && !on ? -3 : 0 }] }}>
-                            <CardPic item={it} width={170} />
-                            {has ? (
-                              <View style={{ position: 'absolute', right: 8, top: 8, backgroundColor: Rune.red, paddingHorizontal: 7, paddingVertical: 3 }}>
-                                <Text style={{ color: Rune.ivory, fontSize: 10, fontFamily: Body.bold, letterSpacing: 0.8, textTransform: 'uppercase' }}>Added</Text>
-                              </View>
-                            ) : null}
-                          </View>
-                        )}
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              )
+            {grid.length === 0 ? (
+              !p.ready && p.isCardKind ? <View style={{ height: 200 }}><LoadingScreen label="Opening the catalogue" /></View>
+                : <Text style={{ color: Rune.muted, fontSize: 14, fontFamily: Body.medium, textAlign: 'center', marginTop: 40 }}>{!p.isCardKind && p.query ? `Nothing here matches "${p.query}".` : 'Nothing here yet. Try another category.'}</Text>
             ) : (
-              <ScrollView contentContainerStyle={{ gap: 8, paddingBottom: 36 }} showsVerticalScrollIndicator={false}>
-                {p.rows.length === 0 ? <Text style={{ color: Rune.muted, fontSize: 14, fontFamily: Body.medium, textAlign: 'center', marginTop: 40 }}>{p.query ? `Nothing here matches "${p.query}".` : 'Nothing here yet.'}</Text> : null}
-                {p.rows.map((r) => {
-                  const has = p.acquired.has(r.id);
+              // Room round the grid for a card lifting under the pointer.
+              <ScrollView contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18, paddingBottom: 36, paddingTop: 6, paddingLeft: 4 }} showsVerticalScrollIndicator={false}>
+                {grid.map((it) => {
+                  const on = picked?.id === it.id;
+                  const has = p.acquired.has(it.id);
+                  const name = p.isCardKind ? `Card ${it.id}` : p.rows.find((r) => r.id === it.id)?.name ?? it.id;
                   return (
-                    <View key={r.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 12, paddingHorizontal: 16, borderWidth: 1, borderColor: 'rgba(218,162,73,0.3)', backgroundColor: 'rgba(20,24,31,0.6)' }}>
-                      <View style={{ flex: 1 }}>
-                        <Text numberOfLines={1} style={{ color: Rune.ivory, fontSize: 15, fontFamily: Body.bold }}>{r.name}</Text>
-                        <Text numberOfLines={2} style={{ color: Rune.muted, fontSize: 13, fontFamily: Body.medium, marginTop: 3 }}>{r.sub}</Text>
-                        {r.eff ? <Text numberOfLines={1} style={{ color: Rune.goldText, fontSize: 12.5, fontFamily: Body.bold, marginTop: 3 }}>{r.eff}</Text> : null}
-                      </View>
-                      <View style={{ width: 130 }}>
-                        <RuneButton label={has ? 'Add again' : 'Add'} kind="secondary" height={38} onPress={() => p.onAddRow(r.id)} />
-                      </View>
-                    </View>
+                    <Pressable key={it.id} onPress={() => { playSfx('cardSelect', { volume: 0.4 }); setPick(it.id); }} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${name}${has ? ', already added' : ''}`}>
+                      {({ hovered }: { hovered?: boolean }) => (
+                        <View style={{ padding: 3, borderWidth: 2, borderColor: on ? Rune.red : hovered ? 'rgba(224,181,99,0.7)' : 'transparent', transform: [{ translateY: hovered && !on ? -3 : 0 }] }}>
+                          <CardPic item={it} width={170} />
+                          {has ? (
+                            <View style={{ position: 'absolute', right: 8, top: 8, backgroundColor: Rune.red, paddingHorizontal: 7, paddingVertical: 3 }}>
+                              <Text style={{ color: Rune.ivory, fontSize: 10, fontFamily: Body.bold, letterSpacing: 0.8, textTransform: 'uppercase' }}>Added</Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      )}
+                    </Pressable>
                   );
                 })}
               </ScrollView>
@@ -218,13 +202,19 @@ export function DesktopCatalog(p: {
           </View>
 
           {/* The card picked, large, and the button that adds it. */}
-          {p.isCardKind ? (
+          {grid.length ? (
             <View style={{ width: 320, gap: 14, paddingBottom: 28 }}>
               <SectionDivider label="Picked" />
               {picked ? (
                 <>
                   <View style={{ alignItems: 'center' }}><CardPic item={picked} width={300} /></View>
-                  <RuneButton label={p.acquired.has(picked.id) ? 'Add another copy' : 'Add card'} kind="primary" height={48} onPress={() => p.onAddItem(picked.id)} />
+                  {pickedRow ? (
+                    <View style={{ gap: 3 }}>
+                      <Text numberOfLines={2} style={{ color: Rune.muted, fontSize: 13, fontFamily: Body.medium }}>{pickedRow.sub}</Text>
+                      {pickedRow.eff ? <Text numberOfLines={2} style={{ color: Rune.goldText, fontSize: 12.5, fontFamily: Body.bold }}>{pickedRow.eff}</Text> : null}
+                    </View>
+                  ) : null}
+                  <RuneButton label={p.acquired.has(picked.id) ? 'Add another copy' : 'Add card'} kind="primary" height={48} onPress={() => (p.isCardKind ? p.onAddItem(picked.id) : p.onAddRow(picked.id))} />
                   <Text style={{ color: Rune.muted, fontSize: 12.5, fontFamily: Body.medium, textAlign: 'center' }}>
                     {p.multi ? 'Several at once is on: the catalogue stays open after each card.' : 'The catalogue closes once the card is added.'}
                   </Text>

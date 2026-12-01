@@ -19,7 +19,8 @@ import { composeSections } from '@/lib/card-markdown';
 import { libraryCardBody, libraryCardKindLabel } from '@/lib/library-embed';
 import { isTemplateCard, resolvedPlaque } from '@/lib/card-plaque';
 import { plaqueThemeOf } from './card-divider';
-import { SUBCLASS_TIER_LABEL, type LibraryCard } from '@/lib/library';
+import { SUBCLASS_TIER_LABEL, type LibraryCard, type StrikeMark } from '@/lib/library';
+import { TraitCrossOut } from '@/features/character-sheet/components/trait-cross-out';
 import { type ReactNode, useId } from 'react';
 import { Text, View } from 'react-native';
 import Svg, { Defs, Line, Pattern, Rect } from 'react-native-svg';
@@ -122,7 +123,7 @@ function Marked({ card, children }: { card: LibraryCard; children: ReactNode }) 
   );
 }
 
-export function LibraryForgedCard({ card, pack, struckIndex, functionStates, onFunction, variableValue, pageMark }: {
+export function LibraryForgedCard({ card, pack, struckIndex, strikeMarks, functionStates, onFunction, variableValue, pageMark }: {
   card: LibraryCard;
   /**
    * v0.43.0: the cards this one can resolve its CHIP against — its expansion, or a character's own
@@ -146,6 +147,8 @@ export function LibraryForgedCard({ card, pack, struckIndex, functionStates, onF
    */
   variableValue?: (v: EffectFormula['variable'], key?: string) => number;
   struckIndex?: number;
+  /** v0.50.8: a whole-picture ancestry's crossed-out feature, as the strike lines its author drew over it. */
+  strikeMarks?: readonly StrikeMark[];
   /** v0.42.0: the player's live state for this card's functional elements, by function id. */
   functionStates?: Record<string, FunctionState>;
   /** Absent draws them inert, which is how the card looks anywhere it cannot be played. */
@@ -154,7 +157,15 @@ export function LibraryForgedCard({ card, pack, struckIndex, functionStates, onF
   // v0.34.8: the author already laid this card out somewhere else (the Daggerheart card creator), so
   // it prints as its own face, exactly like the publisher's scans. Everything else about it — its
   // content type, domain, effects — still works; only the drawing is the picture.
-  if (card.fullImage && card.imageUri) return <ForgedFaceCard face={card.imageUri} />;
+  if (card.fullImage && card.imageUri) {
+    if (!strikeMarks?.length) return <ForgedFaceCard face={card.imageUri} />;
+    return (
+      <View style={{ width: FORGED_W, height: FORGED_H }}>
+        <ForgedFaceCard face={card.imageUri} />
+        <TraitCrossOut width={FORGED_W} height={FORGED_H} marks={strikeMarks} crossedTrait={1} />
+      </View>
+    );
+  }
   // v0.14.1: a shared loot/consumable travels as a reference. If this phone has the item bundled,
   // draw the REAL forged loot card (chest/flask glyph, roll row) rather than a flattened note.
   const loot = card.catalogId ? lootById(card.catalogId) : undefined;

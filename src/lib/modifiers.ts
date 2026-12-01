@@ -50,6 +50,11 @@ export type EffectTarget =
    *  Celestial Trance is the first card to grant it, and any homebrew card can now grant it too. */
   | 'restMoves'
   /**
+   * v0.50.8 (owner): MULTIPLE WIELDING. A flag, not an amount: while any equipped card grants it, a Two-Handed primary
+   * and a secondary weapon can be equipped together. Without it the sheet keeps them apart.
+   */
+  | 'multiWield'
+  /**
    * Bonuses to what you ADD to a roll (v0.41.0, owner).
    *
    * These two are unlike every other target here: they are not printed anywhere on the sheet and the
@@ -271,7 +276,7 @@ export const EFFECT_TARGETS: SheetTarget[] = [
   'level',
   'agility', 'strength', 'finesse', 'instinct', 'presence', 'knowledge',
   'evasion', 'armorScore', 'maxHp', 'stressMax', 'hopeMax', 'proficiency', 'majorThreshold', 'severeThreshold', 'scar', 'restMoves',
-  'attackRoll', 'spellcastRoll', 'damageRoll',
+  'attackRoll', 'spellcastRoll', 'damageRoll', 'multiWield',
 ];
 
 const TRAIT_TARGETS: EffectTarget[] = ['agility', 'strength', 'finesse', 'instinct', 'presence', 'knowledge'];
@@ -283,7 +288,7 @@ export const TARGET_LABEL: Record<EffectTarget, string> = {
   evasion: 'Evasion', armorScore: 'Armor Score', maxHp: 'Max Hit Points', stressMax: 'Max Stress', hopeMax: 'Max Hope',
   proficiency: 'Proficiency', majorThreshold: 'Major Threshold', severeThreshold: 'Severe Threshold', scar: 'Scar',
   restMoves: 'Optional Rest Bonus', experience: 'Experience', level: 'Level',
-  attackRoll: 'Attack Rolls', spellcastRoll: 'Spellcast Rolls', damageRoll: 'Damage Rolls',
+  attackRoll: 'Attack Rolls', spellcastRoll: 'Spellcast Rolls', damageRoll: 'Damage Rolls', multiWield: 'Multiple Wielding',
 };
 
 /** Game caps: HP, Stress, and Armor slots can never exceed 12 (rulebook). */

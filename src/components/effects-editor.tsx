@@ -71,6 +71,8 @@ export const EFFECT_GROUPS: { label: string; options: EffectOption[] }[] = [
   // v0.13.0 SCARS: no amount, no formula — equipping the card scars one Hope slot, full stop.
   { label: 'Misc', options: [
     { key: 'scar', label: 'Add Scar', target: 'scar' },
+    // v0.50.8 (owner): a Two-Handed primary and a secondary weapon, both equipped. Like a scar, it has no amount.
+    { key: 'multiWield', label: 'Multiple wielding', target: 'multiWield' },
   ] },
 ];
 
@@ -110,7 +112,7 @@ export function effectLabel(e: CardEffect, experiences?: ExperienceRef[]): strin
 /** Rewrite an effect for a freshly-picked option — shared by every EffectPicker call site. A scar is
  *  always exactly `{ target: 'scar', delta: 1 }` (no amount/formula/tier shapes survive the switch). */
 export function applyPickedOption(e: CardEffect, o: EffectOption): CardEffect {
-  if (o.target === 'scar') return { target: 'scar', delta: 1, note: e.note };
+  if (o.target === 'scar' || o.target === 'multiWield') return { target: o.target, delta: 1, note: e.note, permanent: e.permanent };
   // An experience bonus is a flat amount on one Experience — no threshold mode, no formula/tier shapes.
   if (o.target === 'experience') return { target: 'experience', experienceId: o.experienceId, delta: e.delta ?? 1, note: e.note };
   return { ...e, target: o.target, mode: isThresholdTarget(o.target) ? o.mode : undefined, experienceId: undefined };
@@ -440,7 +442,7 @@ export function EffectsField({ effects, onChange, onRequestPick, onRequestPickVa
         </View>
         {/* #325: flat / formula / by-tier selector, now on its own line and named. v0.13.0: a
             SCAR has no amount or formula, so it gets neither. */}
-        {e.target !== 'scar' ? (
+        {e.target !== 'scar' && e.target !== 'multiWield' ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
             <Text style={{ width: 52, color: Rune.muted, fontSize: 10, fontFamily: Body.bold, letterSpacing: 0.6, textTransform: 'uppercase' }}>Amount</Text>
             <ModeBtn label="±N" on={mode === 'flat'} onPress={() => setMode(i, 'flat')} a11y="Flat amount" />
@@ -456,6 +458,8 @@ export function EffectsField({ effects, onChange, onRequestPick, onRequestPickVa
         ) : null}
         {e.target === 'scar' ? (
           <Text style={{ color: Rune.muted, fontSize: 10, fontFamily: Body.regular }}>While this card is equipped, the character&apos;s rightmost open Hope slot is scarred and can&apos;t be used.</Text>
+        ) : e.target === 'multiWield' ? (
+          <Text style={{ color: Rune.muted, fontSize: 10, fontFamily: Body.regular }}>While this card is equipped, the character can equip a Two-Handed primary weapon and a secondary weapon at the same time. On an ancestry, it belongs to the feature that grants it, so a mixed ancestry that crosses that feature out loses it.</Text>
         ) : mode === 'formula' ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <Pressable onPress={() => onRequestPickVar(i)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`Variable ${VAR_LABEL[e.formula?.variable ?? 'level']}, tap to choose`}>

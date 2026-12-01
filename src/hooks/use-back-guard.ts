@@ -164,14 +164,15 @@ export function leaveThroughSpares(go: () => void) {
  * top, so this adds ONE entry in total however many times it runs, and it stops quickly rather than
  * fighting the router forever.
  */
+/** '/library/' is '/library'. */
+const barePath = (p: string) => p.replace(/\/+$/, '') || '/';
 const SPARE_RETRIES = [0, 60, 120, 250, 400, 800];
 /** The route of the screen that armed the spare. The spare goes on top of THAT screen's own entry: pushed while
  *  the address still shows the screen before it, it would sit under the router's entry and split the history. */
 let armPath: string | null = null;
 function ensureSpare(attempt = 0) {
   if (!isWeb() || !guards.hasWeb() || leavingSpares) return;
-  const bare = (p: string) => p.replace(/\/+$/, '') || '/'; // '/library/' is '/library'
-  const arrived = !armPath || bare(window.location.pathname) === bare(armPath);
+  const arrived = !armPath || barePath(window.location.pathname) === barePath(armPath);
   if (arrived && !spareIsOurs()) {
     if (onGuardSpare()) window.history.replaceState({ ...((window.history.state as object | null) ?? {}), rkGuard: true }, '');
     else pushSpareEntry();
@@ -185,8 +186,18 @@ let detach: (() => void) | null = null;
 function syncWebListener() {
   if (!isWeb()) return;
   if (guards.hasWeb() && !detach) {
-    endLeave();
-    ensureSpare();
+    // v0.50.8: a screen reached by stepping BACK (the header menu's dismissTo) focuses before the browser's pop
+    // lands. Ending the leave now let that pop reach this guard as a Back press, and Cards bounced to Home.
+    const popInFlight = !!leaveListener && !!armPath && barePath(window.location.pathname) !== barePath(armPath);
+    if (popInFlight) {
+      const arm = () => { clearTimeout(fallback); endLeave(); ensureSpare(); };
+      // A leave by replace never pops: don't wait on one forever.
+      const fallback = setTimeout(arm, 300);
+      afterNextPop(arm);
+    } else {
+      endLeave();
+      ensureSpare();
+    }
     const onPop = () => { if (!leavingSpares) guards.onPop(); };
     window.addEventListener('popstate', onPop);
     detach = () => window.removeEventListener('popstate', onPop);

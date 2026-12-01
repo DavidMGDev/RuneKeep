@@ -24,5 +24,7 @@ it("a mine's reach grows with the tokens it ate, and a big pile reaches past the
   expect(mineReach(2)).toBeLessThan(mineReach(3));
   expect(mineReach(3)).toBeLessThan(Math.hypot(1600, 900) * 0.85);
   // The felt beside the hand at 1920x1080 (dm-layout.test.ts lists them).
-  expect(mineReach(20)).toBeGreaterThan(Math.hypot(1423, 1080) * 0.85);
+  // v0.50.8: twenty tokens are a few cards across, not the table; it takes a hoard to clear the felt.
+  expect(mineReach(20)).toBeLessThan(500);
+  expect(mineReach(90)).toBeGreaterThan(Math.hypot(1423, 1080) * 0.85);
 });
