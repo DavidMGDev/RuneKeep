@@ -486,6 +486,12 @@ sheet. Red carries identity, gold is the detail, near-black/ivory are the ground
 - The archive: Type and Domain hold one chip each, a domain narrows classes and subclasses too, and a right click on
   a chip clears everything (lit) or keeps only it (unlit). Double click reads a card; Shift or Ctrl and a click picks.
 
+## v0.50.9: one die's menu, a real roll
+
+- A Hope or Fear die's right-click menu is that die's alone (reroll it, make it a d20 or a d12 again), plus Roll both dice.
+- Every right-click roll leaps like the Roll button at 0.55 power instead of a toss, and shows its result. Rerolling one
+  die of a pair leaps only that die, holds its partner still, and reads both, so the total and Hope or Fear are the pair's.
+
 ## v0.50.8: pages keep still, the deck equips itself
 
 - The desktop header holds Back, the page name and the tabs (Home, Characters, Archive, Expansions, Campaigns, each with

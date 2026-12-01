@@ -36,6 +36,8 @@ import { cue, knockCue } from './table-sound';
 
 /** One thing a control die's menu offers (v0.49.0, the DM screen's dice). */
 export interface TableOption { key: string; label: string; glyph: GlyphKey; /** Starts a group, in its right-click menu. */ gap?: boolean; /** At its right, where a deck shows its count. */ sub?: string; /** Lit, as the open deck is. */ on?: boolean; disabled?: boolean; onPress: () => void }
+/** How a right-click roll reads (v0.50.8). */
+export interface RollOpts { only?: string[]; withPair?: boolean }
 export interface TableAction {
   key: string;
   label: string;
@@ -100,7 +102,8 @@ export interface TableDiceHandle {
   /** Whether a rolled die is still there. One that broke or was put away reads as its first face. */
   stillThere: (id: string) => boolean;
   /** Roll the dice among these pieces where they lie (tokens are left alone); resolves with what they show. */
-  rollPieces: (keys: string[], power?: number, burning?: boolean) => Promise<PoolDie[]>;
+  /** `opts.only`: of these, only these leap (one die of a pair); `opts.withPair`: a thrown die's Hope or Fear partner is read with it. */
+  rollPieces: (keys: string[], power?: number, burning?: boolean, opts?: RollOpts) => Promise<PoolDie[]>;
   clearRoll: () => void;
   /** Send every control die and the supply home. */
   resetHome: () => void;
@@ -125,8 +128,6 @@ export interface TableDiceHandle {
   wish: (keys: string[]) => void;
   /** Roll a die where it lies (from the table menu). */
   rollPiece: (key: string) => void;
-  /** One die of a loose Hope and Fear pair, rolled on its own where it lies (owner, v0.50.8). */
-  rollSide: (key: string) => void;
   /** A thrown Hope or Fear die made a d20, or a d12 again, where it lies (owner, v0.50.8). */
   resizeRolled: (key: string, d20: boolean) => void;
   /** Use a control die: what it does, or its menu opened here. */
@@ -2275,13 +2276,20 @@ export const TableDice = forwardRef<TableDiceHandle, {
   };
 
   /** The Roll button's leap (and a mine's blast, v0.50.6): through a ref, so the table's own events can use it. */
-  const leapRef = useRef<(keys: string[], power?: number, burning?: boolean) => Promise<PoolDie[]>>(() => Promise.resolve([]));
-  leapRef.current = (keys, power, burning) => {
+  const leapRef = useRef<(keys: string[], power?: number, burning?: boolean, opts?: RollOpts) => Promise<PoolDie[]>>(() => Promise.resolve([]));
+  leapRef.current = (asked, power, burning, opts) => {
   const engine = engineRef.current;
   if (!engine) return Promise.resolve([]);
+    // A thrown Hope or Fear die brings its partner into the reading (owner, v0.50.8: the result is the pair's, both dice).
+    const pairs = opts?.withPair ? new Set(asked.map((k) => rolled.current.get(k)?.pairId).filter(Boolean)) : null;
+    const keys = pairs?.size ? [...new Set([...asked, ...engine.keys().filter((k) => pairs.has(rolled.current.get(k)?.pairId))])] : asked;
     const groups = groupsOf(keys);
-    const all = [...new Set([...groups.values()].flat())];
+    const read = [...new Set([...groups.values()].flat())];
+    // Only these leap; the rest of what is read is held still where it lies, so it keeps what it shows.
+    const all = opts?.only ? read.filter((k) => opts.only!.includes(k)) : read;
     if (!all.length) return Promise.resolve([]);
+    const still = read.filter((k) => !all.includes(k));
+    if (still.length) engine.pin(still, 4000);
     // The Roll button (owner, v0.47.31): the dice leap straight up where they lie, spinning hard, and barely move
     // across the table. Pressed once, a great leap; held, higher, longer and faster still; held to the full, they
     // catch light fire and hang in the air, falling slowly, spinning wildly until they land.
@@ -2306,7 +2314,7 @@ export const TableDice = forwardRef<TableDiceHandle, {
       setTimeout(() => { for (const k of all) if (!lit.current.has(k)) fireRef.current?.set(k, 0); }, hang * 1000 + 150);
     }
     cue(burning ? 'throw:fire' : 'roll:throw', burning ? 'gainGoldenHp' : 'gearScroll1', { volume: 0.35 + pw * 0.3, cents: burning ? 900 : Math.round(pw * 500) });
-    return waitFor(all, () => readGroups(engine, groups)).then(celebrate);
+    return waitFor(all, () => { if (still.length) engine.unpin(still); return readGroups(engine, groups); }).then(celebrate);
   };
   useImperativeHandle(ref, () => ({
     useControl: (key, at) => runRef.current(key, at),
@@ -2346,7 +2354,7 @@ export const TableDice = forwardRef<TableDiceHandle, {
         return thrown.map(({ die, keys: ks }) => ({ ...die, value: valueOf(die, ks.map((k) => engine.state(k)?.top ?? 0)) }));
       }).then(celebrate);
     },
-    rollPieces: (keys, power, burning) => leapRef.current(keys, power, burning),
+    rollPieces: (keys, power, burning, opts) => leapRef.current(keys, power, burning, opts),
     clearRoll: () => { if (engine) clear(engine); },
     stillThere: (id) => !engine || engine.has(id) || engine.has(`roll:${id}`),
     resetHome: () => {
@@ -2396,15 +2404,6 @@ export const TableDice = forwardRef<TableDiceHandle, {
     select: (keys) => { selection.current = keys; engine?.select(keys); },
     engine: () => engine,
     rollPiece: (key) => { if (key.startsWith('free:')) fling(key, 420 + Math.random() * 200); else rollInPlace(key); },
-    rollSide: (key) => {
-      const e = engineRef.current;
-      if (!e || !e.has(key)) return;
-      // It turns over where it lies, and its partner is held still: thrown, it knocked the other die and changed it too.
-      e.pin(partsOf(key).filter((k) => k !== key), 1800);
-      e.rollInPlace(key);
-      watchLoose(key, [key]);
-      cue('piece:reroll', 'gearScroll1', { volume: 0.3 });
-    },
     resizeRolled: (key, d20) => {
       const e = engineRef.current, d = rolled.current.get(key), at = e?.state(key);
       if (!e || !d || !at) return;

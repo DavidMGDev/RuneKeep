@@ -47,7 +47,7 @@ import type { Bounds, Impact } from './dice-physics';
 import { type DomatCard, DOMAT, DOMAT_MAX, DOMAT_START, type DomatStock, domatStock, drawDomat, type Element, ELEMENTS, elementWinner, takeDomat } from './domat';
 import { LookPanel } from './look-panel';
 import { RollPopup, type RollResult, rollSound } from './roll-dock';
-import { type CardPose, type CardTok, DOMAT_KEY, type LoosePiece, type PieceHit, type PlaceGroup, type Places, type SupplyPiece, SUPPLY_HALF, type TableAction, type CritStage, ctlGap, TableDice, type TableDiceHandle, type TableDeck, TOK_CHEST, type TokenInfo, type TokenPiece } from './table-dice';
+import { type CardPose, type CardTok, DOMAT_KEY, type RollOpts, type LoosePiece, type PieceHit, type PlaceGroup, type Places, type SupplyPiece, SUPPLY_HALF, type TableAction, type CritStage, ctlGap, TableDice, type TableDiceHandle, type TableDeck, TOK_CHEST, type TokenInfo, type TokenPiece } from './table-dice';
 import { breakPieces, CardBreak, type CardBreakMode, CardScrap, clipHalf, shardPolys, DomatCardView, type Fx, FX_CSS, FxLayer, localDir, type Pt, scrapShape, shake } from './table-fx';
 import { type BoardCard, loadBoard, loadLook, loadSpread, saveBoard, saveLook, saveSpread, type SavedPiece, type SpreadPlace } from './table-store';
 import { Chamfer, DIE_GLYPHS, Glyph, T, TButton } from './table-ui';
@@ -2194,8 +2194,11 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
   const barOn = selection.length > 0 && barBox.h > 0;
   const plaqueTop = barOn ? openTop + 12 + barBox.h + 14 : 12;
   const lastingTop = result && plaqueH ? Math.max(openTop + 12, plaqueTop + plaqueH + 12) : barOn ? openTop + 12 + barBox.h + 12 : openTop + 12;
-  const rollSelection = (power?: number, burning?: boolean) => {
-    void diceRef.current?.rollPieces(selection, power, burning).then((landed) => {
+  const rollSelection = (power?: number, burning?: boolean) => rollAndShow(selection, power, burning);
+  /** A right-click roll (owner, v0.50.8): thrown up like the Roll button's leap, not tossed like a toy, and its result shown. */
+  const rollShown = (keys: string[], opts?: RollOpts) => rollAndShow(keys, 0.55, false, opts);
+  const rollAndShow = (keys: string[], power?: number, burning?: boolean, opts?: RollOpts) => {
+    void diceRef.current?.rollPieces(keys, power, burning, opts).then((landed) => {
       if (!landed.length) return;
       rollSound(landed);
       const { mod, label } = modNow();
@@ -2316,54 +2319,43 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
       void throwPool([{ id: poolId(), type: 'd20', value: null, side, pairId }, { id: poolId(), type: 'd12', value: null, side: side === 'hope' ? 'fear' : 'hope', pairId }], { label: null, value: 0 });
     };
     /**
-     * Each die of a Hope and Fear pair on its own (owner, v0.50.8): rolled alone, or made a d20 without being rolled. Both
-     * can be d20s at once, and the pair stays a pair. The side right clicked comes first; each side is its own group.
+     * One die of a Hope and Fear pair (owner, v0.50.8): its menu is that die's alone. Rolled by itself it leaps while its
+     * partner is held still, and the result counts both, so the new total and Hope or Fear show. Made a d20 (or a d12
+     * again) it is not rolled. Rolling both stays here, as the one thing that is the pair's.
      */
-    const sideRows = (side: 'hope' | 'fear'): TableRow[] => {
+    const pairMenu = (side: 'hope' | 'fear', rollOne: () => void, rollBoth: () => void, d20: boolean, makeD20: () => void, shows?: number): MenuSpec => {
       const name = side === 'hope' ? 'Hope' : 'Fear';
-      const d20 = side === 'hope' ? !!piece.hopeD20 : !!piece.fearD20;
-      const part = `${base}:${side === 'hope' ? 'h' : 'f'}`;
-      return [
-        { label: `Reroll only the ${name} die`, icon: DIE_ICON.duality, gap: true, onPress: () => diceRef.current?.rollSide(part) },
-        { label: d20 ? `Make the ${name} die a d12 again` : `Make the ${name} die a d20`, icon: DIE_ICON[d20 ? 'd12' : 'd20'], onPress: () => setLoose(looseRef.current.map((t) => {
-          if (t.key !== base) return t;
-          const cap = d20 ? 12 : 20;
-          return side === 'hope'
-            ? { ...t, token: { ...t.token, hopeD20: !d20, dieValue: Math.min(cap, t.token.dieValue ?? 1) } }
-            : { ...t, token: { ...t.token, fearD20: !d20, dieValue2: Math.min(cap, t.token.dieValue2 ?? 1) } };
-        })) },
-      ];
+      return {
+        title: `${name} die`, icon: DIE_ICON.duality, detail: shows === undefined ? undefined : `Shows ${shows}${d20 ? ' (d20)' : ''}`,
+        rows: [
+          { label: `Reroll the ${name} die`, icon: DIE_ICON.duality, onPress: rollOne },
+          { label: d20 ? `Make the ${name} die a d12 again` : `Make the ${name} die a d20`, icon: DIE_ICON[d20 ? 'd12' : 'd20'], onPress: makeD20 },
+          { label: 'Roll both dice', icon: DIE_ICON.duality, gap: true, onPress: rollBoth },
+          { ...away, gap: true }, ...many,
+        ],
+      };
     };
     if (duality && piece.key.startsWith('free:')) {
-      const first = piece.side ?? 'hope';
-      return {
-        title: 'Hope and Fear', icon: DIE_ICON.duality,
-        detail: piece.value === undefined ? undefined : `Hope ${piece.value}${piece.hopeD20 ? ' (d20)' : ''}, Fear ${piece.value2 ?? 1}${piece.fearD20 ? ' (d20)' : ''}`,
-        rows: [
-          { label: 'Roll both dice', icon: DIE_ICON.duality, onPress: () => diceRef.current?.rollPiece(piece.key) },
-          ...sideRows(first), ...sideRows(first === 'hope' ? 'fear' : 'hope'),
-          { ...away, gap: true }, ...many,
-        ],
-      };
+      const side = piece.side ?? 'hope';
+      const d20 = side === 'hope' ? !!piece.hopeD20 : !!piece.fearD20;
+      const part = `${base}:${side === 'hope' ? 'h' : 'f'}`;
+      return pairMenu(side, () => rollShown([part], { only: [part] }), () => rollShown([piece.key]), d20, () => setLoose(looseRef.current.map((t) => {
+        if (t.key !== base) return t;
+        const cap = d20 ? 12 : 20;
+        return side === 'hope'
+          ? { ...t, token: { ...t.token, hopeD20: !d20, dieValue: Math.min(cap, t.token.dieValue ?? 1) } }
+          : { ...t, token: { ...t.token, fearD20: !d20, dieValue2: Math.min(cap, t.token.dieValue2 ?? 1) } };
+      })), side === 'hope' ? piece.value : piece.value2);
     }
-    // One die of a thrown pair: rolled again alone, or made a d20 (or a d12 again) where it lies.
     if (piece.side && piece.key.startsWith('roll:')) {
-      const name = piece.side === 'hope' ? 'Hope' : 'Fear';
       const d20 = piece.die === 'd20';
-      return {
-        title: `${name} die`, icon: DIE_ICON.duality, detail: piece.value === undefined ? undefined : `Shows ${piece.value}`,
-        rows: [
-          { label: `Reroll only the ${name} die`, icon: DIE_ICON.duality, onPress: () => diceRef.current?.rollPiece(piece.key) },
-          { label: d20 ? `Make the ${name} die a d12 again` : `Make the ${name} die a d20`, icon: DIE_ICON[d20 ? 'd12' : 'd20'], onPress: () => diceRef.current?.resizeRolled(piece.key, !d20) },
-          { ...away, gap: true }, ...many,
-        ],
-      };
+      return pairMenu(piece.side, () => rollShown([piece.key], { withPair: true, only: [piece.key] }), () => rollShown([piece.key], { withPair: true }), d20, () => diceRef.current?.resizeRolled(piece.key, !d20), piece.value);
     }
     return {
       title: duality ? 'Hope and Fear' : piece.die, icon: DIE_ICON[piece.die],
       detail: piece.value === undefined ? undefined : `Shows ${duality && piece.value2 !== undefined ? `${piece.value} and ${piece.value2}` : piece.value}`,
       rows: [
-        { label: duality ? 'Roll these dice' : `Roll this ${piece.die}`, icon: DIE_ICON[piece.die], onPress: () => diceRef.current?.rollPiece(piece.key) },
+        { label: duality ? 'Roll these dice' : `Roll this ${piece.die}`, icon: DIE_ICON[piece.die], onPress: () => rollShown([piece.key]) },
         ...(piece.die === 'd20' ? [
           { label: 'Roll as Hope die', icon: DIE_ICON.duality, onPress: asPair('hope') },
           { label: 'Roll as Fear die', icon: DIE_ICON.duality, onPress: asPair('fear') },
