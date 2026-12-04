@@ -486,6 +486,14 @@ sheet. Red carries identity, gold is the detail, near-black/ivory are the ground
 - The archive: Type and Domain hold one chip each, a domain narrows classes and subclasses too, and a right click on
   a chip clears everything (lit) or keeps only it (unlit). Double click reads a card; Shift or Ctrl and a click picks.
 
+## v0.50.11: the campaign table, bigger and clearer
+
+- Its cards are size 260 (about 208 px), and it has the dice selector instead of the chest.
+- A laid-out deck is dealt centred between the corner buttons and the deck die, rows a whole card apart while the felt has
+  the height, overlapping (to 55%) only past that.
+- The plain control buttons sit on whole pixels (a fractional top lost their bottom edge) and keep right of the corner
+  buttons, wrapping to a second row rather than running under them.
+
 ## v0.50.10: the campaign table is its own
 
 - No Screen die. Which screen shows is the tabs at the top of the left side; All sessions and Back to campaigns moved

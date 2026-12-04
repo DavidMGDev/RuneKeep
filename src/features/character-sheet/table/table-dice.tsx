@@ -153,6 +153,8 @@ const chestApart = (p: { diceChest?: unknown; supply: SupplyPiece[] }) => !!p.di
 const CRIT_SPEED = 3500;
 /** What the dice chest throws out as it is scrolled, in this order and round again (owner, v0.50.6). */
 // v0.50.8 (owner): the percentile pair and a Hope and Fear pair too, last.
+/** The corner buttons' column on the left of the felt: the plain control buttons keep right of it (v0.50.10). */
+const CORNER_W = 66;
 const SCROLL_DICE: DieType[] = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100', 'duality'];
 /** One of every die, as the dice chest offers them. */
 const DIE_KINDS: DieType[] = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100', 'duality'];
@@ -2472,8 +2474,8 @@ export const TableDice = forwardRef<TableDiceHandle, {
     const half = (n: number, gap: number) => ((n - 1) * gap) / 2 + 40;
     if (controls === 'buttons') {
       // Plain buttons: the frame goes round the buttons as they are drawn (the deck's button is among them).
-      const l = Math.min(bounds.right - btnBox.w - 6, Math.max(bounds.left + 6, places.ctl.x - btnBox.w / 2));
-      const t = Math.min(bounds.bottom - btnBox.h - 6, Math.max(bounds.top + 6, places.ctl.y - btnBox.h / 2));
+      const l = Math.round(Math.min(bounds.right - btnBox.w - 6, Math.max(bounds.left + CORNER_W, places.ctl.x - btnBox.w / 2)));
+      const t = Math.round(Math.min(bounds.bottom - btnBox.h - 8, Math.max(bounds.top + 6, places.ctl.y - btnBox.h / 2)));
       groups.push({ g: 'ctl', box: { left: l - 8, right: l + btnBox.w + 8, top: t - 8, bottom: t + btnBox.h + 8 }, label: 'Controls' });
     } else if (controls !== 'hidden' && ctlApart) {
       for (const a of actions) pieceBox(a.key, (ACTION_SIZE * props.ctlSize) / 2 + 12, a.label, 'ctl');
@@ -2522,7 +2524,9 @@ export const TableDice = forwardRef<TableDiceHandle, {
       ) : null}
       {/* Plain buttons instead of dice (or when there is no WebGL), so nothing is lost. */}
       {controls === 'buttons' || (failed && controls === 'dice') ? (
-        <div data-ui="" ref={(el) => { if (el && (el.offsetWidth !== btnBox.w || el.offsetHeight !== btnBox.h)) setBtnBox({ w: el.offsetWidth, h: el.offsetHeight }); }} style={{ position: 'absolute', left: Math.min(bounds.right - btnBox.w - 6, Math.max(bounds.left + 6, places.ctl.x - btnBox.w / 2)), top: Math.min(bounds.bottom - btnBox.h - 6, Math.max(bounds.top + 6, places.ctl.y - btnBox.h / 2)), display: 'flex', flexWrap: 'wrap', width: 'max-content', maxWidth: bounds.right - bounds.left - 12, flexDirection: places.ctl.dir === 'row' ? 'row' : 'column', gap: 8, zIndex: 21 }}>
+        // Whole pixels (v0.50.10): at a fractional top a button's 1px bottom edge could vanish. Clear of the corner buttons'
+        // column on the left, wrapping to a second row rather than running under them.
+        <div data-ui="" ref={(el) => { if (el && (el.offsetWidth !== btnBox.w || el.offsetHeight !== btnBox.h)) setBtnBox({ w: el.offsetWidth, h: el.offsetHeight }); }} style={{ position: 'absolute', left: Math.round(Math.min(bounds.right - btnBox.w - 6, Math.max(bounds.left + CORNER_W, places.ctl.x - btnBox.w / 2))), top: Math.round(Math.min(bounds.bottom - btnBox.h - 8, Math.max(bounds.top + 6, places.ctl.y - btnBox.h / 2))), display: 'flex', flexWrap: 'wrap', width: 'max-content', maxWidth: bounds.right - bounds.left - CORNER_W - 6, flexDirection: places.ctl.dir === 'row' ? 'row' : 'column', gap: 8, zIndex: 21 }}>
           <TButton label={currentDeck ? `${currentDeck.label} ${currentDeck.count}` : 'Decks'} onPress={() => setRing({ x: places.ctl.x, y: places.ctl.y })} icon={<Glyph d={DIE_GLYPHS.cards} size={15} />} />
           {actions.map((a) => <TButton key={a.key} label={a.label} onPress={() => runControl(a.key)} disabled={a.disabled} />)}
         </div>

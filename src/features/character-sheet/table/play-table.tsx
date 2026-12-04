@@ -302,14 +302,22 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
     if (!spread) return [];
     const w = Math.min(maxW(tableH), Math.max(MIN_W, Math.round(look.size * 0.8)));
     const h = (w * FORGED_H) / FORGED_W;
-    const left = pad + 40 + w / 2, top = pad + 140 + h / 2;
-    const cols = Math.max(1, Math.floor((tableW - pad * 2 - 160) / (w + 18)));
+    // v0.50.10 (owner, the campaign table): the grid is centred in the room between the corner buttons and the deck die,
+    // and its rows are a whole card apart while the felt has the height for it. Only past that do they overlap, never
+    // closer than a card's head (55%), as they always did.
+    const availW = tableW - pad * 2 - 140;
+    const cols = Math.max(1, Math.floor((availW + 18) / (w + 18)));
+    const usedW = cols * (w + 18) - 18;
+    const left = pad + 40 + Math.max(0, (availW - usedW) / 2) + w / 2, top = pad + 140 + h / 2;
+    const rows = Math.ceil(deck.filter((c) => !spreadAt[c.id]).length / cols);
+    const lowest = tableH - pad - 110 - h / 2;
+    const step = rows > 1 ? Math.min(h + 18, Math.max(h * 0.55, (lowest - top) / (rows - 1))) : 0;
     let n = 0;
     return deck.map((c) => {
       const p = spreadAt[c.id];
       if (p) return { uid: `s:${c.id}`, id: c.id, fx: p.fx, fy: p.fy, w: p.w, rot: p.rot ?? 0, phys: p.phys, face: p.face };
       const i = n++;
-      const x = left + (i % cols) * (w + 18), y = Math.min(tableH - pad - h / 2, top + Math.floor(i / cols) * (h * 0.55));
+      const x = left + (i % cols) * (w + 18), y = Math.min(tableH - pad - h / 2, top + Math.floor(i / cols) * step);
       return { uid: `s:${c.id}`, id: c.id, fx: x / tableW, fy: y / tableH, w, rot: 0 };
     });
   }, [spread, deck, spreadAt, look.size, tableW, tableH, pad]);

@@ -623,7 +623,8 @@ export const STARTING_LOOK: DeckLook = cleanLook({
  * the cards have the middle.
  */
 export const DM_STARTING_LOOK: DeckLook = cleanLook({
-  ...STARTING_LOOK, handMode: 'spread', size: 200,
+  // v0.50.10 follow-up (owner): bigger cards, and the dice selector rather than the chest.
+  ...STARTING_LOOK, handMode: 'spread', size: 260, diceChest: false,
   supX: 0.3, supY: 0.085, supDir: 'row', catX: 0.93, catY: 0.1, ctlX: 0.5, ctlY: 0.92, ctlDir: 'row',
 });
 
