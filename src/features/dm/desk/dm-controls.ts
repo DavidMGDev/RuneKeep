@@ -1,5 +1,8 @@
 /**
- * The DM screen's seven control dice and what a card's menu offers (v0.49.0).
+ * The DM screen's control dice and what a card's menu offers (v0.49.0).
+ *
+ * v0.50.10 (owner): no Screen die. Which screen shows is the tabs at the top of the left side; a die for it was a second,
+ * hidden way to do the same thing. Leaving for the sessions or the campaigns is in Tools.
  *
  * Each die is a group, and a click (or the wheel over it) opens it in the deck die's own menu. Every row runs the
  * handler the phone's button runs, through the screen in the port, so there is one implementation of each.
@@ -49,9 +52,8 @@ export interface ControlsEnv {
 const onOff = (on: boolean) => (on ? 'On' : 'Off');
 
 export function controlDice(e: ControlsEnv): TableAction[] {
-  const { enc, records, table, view } = e;
+  const { enc, records, table } = e;
   const noFight = !enc;
-  const count = records.encounters.length;
   const customDeck = table.decks.some((d) => d.key === e.category);
 
   const lifecycle: TableOption = enc?.status === 'active'
@@ -61,19 +63,6 @@ export function controlDice(e: ControlsEnv): TableAction[] {
       : { key: 'start', label: 'Start encounter', glyph: 'start', disabled: noFight, onPress: () => e.inEncounter((a) => a.start()) };
 
   return [
-    {
-      key: 'dm-screen', label: 'Screen', glyph: 'screen', verb: 'Change screen', sides: ['fight', 'party', 'book', 'exit'],
-      menu: () => [
-        { key: 'session', label: 'Encounters', glyph: 'log', sub: String(count), on: view === 'session', onPress: () => e.open('session') },
-        { key: 'encounter', label: 'This encounter', glyph: 'fight', disabled: noFight, on: view === 'encounter', onPress: () => enc && e.open('encounter', enc.id) },
-        { key: 'party', label: 'Party sheet', glyph: 'party', on: e.shown('party'), onPress: () => e.open('party') },
-        { key: 'cast', label: 'Cast', glyph: 'edit', on: e.shown('cast'), onPress: () => e.open('cast') },
-        { key: 'library', label: 'Adversary library', glyph: 'book', on: view === 'library', onPress: () => e.open('library') },
-        { key: 'archive', label: 'Card archive', glyph: 'cards', onPress: e.go.archive },
-        { key: 'sessions', label: 'All sessions', glyph: 'move', onPress: e.go.sessions },
-        { key: 'campaigns', label: 'Campaigns', glyph: 'exit', onPress: e.go.campaigns },
-      ],
-    },
     {
       key: 'dm-fight', label: 'Encounter', glyph: 'fight', verb: 'Run the encounter', sides: ['start', 'finish', 'copy', 'add'],
       menu: () => [
@@ -142,6 +131,8 @@ export function controlDice(e: ControlsEnv): TableAction[] {
         { key: 'dice', gap: true, label: 'Dice tray', glyph: 'roll', onPress: e.dice },
         { key: 'archive', label: 'Card archive', glyph: 'cards', onPress: e.go.archive },
         { key: 'mute', label: 'Mute UI sounds', glyph: 'mute', sub: onOff(e.muted), onPress: e.toggleMute },
+        { key: 'sessions', gap: true, label: 'All sessions', glyph: 'move', onPress: e.go.sessions },
+        { key: 'campaigns', label: 'Back to campaigns', glyph: 'exit', onPress: e.go.campaigns },
       ],
     },
   ];

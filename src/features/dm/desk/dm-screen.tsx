@@ -16,6 +16,8 @@ import { View } from 'react-native';
 
 import { DesktopPortal } from '@/components/desktop-portal';
 import { LoadingScreen } from '@/components/loading-screen';
+import { RuneLoader } from '@/components/rune-loader';
+import { createPortal } from 'react-dom';
 import { PopupDialog } from '@/components/popup-dialog';
 import { showToast } from '@/components/toast';
 import { DmRune } from '@/constants/theme';
@@ -36,7 +38,7 @@ import { dmTableOwner, loadDmTable, saveDmTable } from '@/lib/dm-table-store';
 import { applyOrder } from '@/lib/encounter-order';
 import { FAVORITES_CATEGORY } from '@/lib/favorites';
 import type { Party } from '@/lib/party';
-import { changeCombatant, type Combatant, type Session, sortedEncounters } from '@/lib/session';
+import { changeCombatant, type Combatant, type Session, sortedEncounters, stepCombatantStat } from '@/lib/session';
 import { getEncounter, saveEncounter } from '@/lib/session-store';
 import { playSfx } from '@/lib/sfx';
 import { COUNTER_MAX } from '@/lib/table-counters';
@@ -169,6 +171,19 @@ function Desk({ records, session, party, startAt }: { records: DmRecords; sessio
     }).catch(() => showToast('That change could not be saved. Try it again'));
   }, [within]);
 
+  /**
+   * A card's + or - on the table (owner, v0.50.10: "be able to configure their health"). Through the encounter's screen
+   * when it is in the port, so the list moves with it; otherwise written straight, as a counter is. Logged either way.
+   */
+  const stepOne = useCallback((id: string, cid: string, stat: 'hp' | 'stress', delta: number) => {
+    playSfx('buttonTap');
+    if (viewRef.current === 'encounter') { within('encounter', id, (a) => a.apply((e) => stepCombatantStat(e, cid, stat, delta))); return; }
+    writes.current = writes.current.then(async () => {
+      const now = await getEncounter(id);
+      if (now) await saveEncounter(stepCombatantStat(now, cid, stat, delta));
+    }).catch(() => showToast('That change could not be saved. Try it again'));
+  }, [within]);
+
   // The encounter in the port is in the address, so a reload comes back to it.
   useEffect(() => {
     if (!focused) return;
@@ -187,12 +202,12 @@ function Desk({ records, session, party, startAt }: { records: DmRecords; sessio
   }, [party.id]);
 
   const base = useMemo<Record<DmDeckKey, CardItem[]>>(() => ({
-    'dm-foes': enc ? applyOrder(enc.adversaries, enc.order?.adversaries).map((c) => combatantCard(c, 'adversary', files, enc)) : [],
+    'dm-foes': enc ? applyOrder(enc.adversaries, enc.order?.adversaries).map((c) => combatantCard(c, 'adversary', files, enc, { step: (stat, d) => stepOne(enc.id, c.id, stat, d) })) : [],
     'dm-party': party.memberIds.flatMap((id) => (files[id] ? [memberCard(files[id], party, enc)] : [])),
-    'dm-npcs': enc ? enc.allies.flatMap((a) => (a.kind === 'npc' ? [combatantCard(a.combatant, 'ally', files, enc)] : [])) : [],
+    'dm-npcs': enc ? enc.allies.flatMap((a) => (a.kind === 'npc' ? [combatantCard(a.combatant, 'ally', files, enc, { step: (stat, d) => stepOne(enc.id, a.combatant.id, stat, d) })] : [])) : [],
     'dm-fights': sortedEncounters(encounters, session.activeEncounterId).map(encounterCard),
     'dm-saved': saved.map(templateCard),
-  }), [enc, party, files, encounters, saved, session.activeEncounterId]);
+  }), [enc, party, files, encounters, saved, session.activeEncounterId, stepOne]);
   const decks = useMemo(() => arrangeDecks(base, table), [base, table]);
   const category = decks[table.category] ? table.category : 'dm-foes';
 
@@ -386,6 +401,18 @@ function Desk({ records, session, party, startAt }: { records: DmRecords; sessio
     return () => document.removeEventListener('keydown', onKey, true);
   }, [focused, layers]);
 
+  /**
+   * The campaign's table comes up behind a veil (owner, v0.50.10), as the sheet's does: its 3D dice and pieces load
+   * before anything shows, so nothing pops in. A slow GPU still gets the desk after 15 s.
+   */
+  const [tableReady, setTableReady] = useState(false);
+  const [veilUp, setVeilUp] = useState(true);
+  const onTableReady = useCallback(() => setTableReady(true), []);
+  useEffect(() => {
+    const t = setTimeout(() => setTableReady(true), 15000);
+    return () => clearTimeout(t);
+  }, []);
+
   const deleteSaved = (ids: Set<string>) => void saveAdversaries(removeTemplates(saved, ids));
   const shownEnc = encId ?? enc?.id;
 
@@ -412,17 +439,19 @@ function Desk({ records, session, party, startAt }: { records: DmRecords; sessio
               <DeskHead desktop={desktop} shown={shown} hasEncounter={!!enc}
                 title={view === 'encounter' && enc ? enc.name : party.name}
                 encounter={view === 'encounter' ? enc ?? undefined : undefined}
-                onStart={() => within('encounter', enc?.id, (a) => a.start())}
                 onOpen={(next) => desk.open(next)} onPair={pair} />
             </View>
           </DesktopPortal>
         ) : null}
         {focused && desktop ? (
           <TableHostContext.Provider value={host}>
-            <PlayTable characterId={dmTableOwner(party.id)} dice={dice} overlay={panels > 0} backRef={backRef} onOpen={(p) => { if (p === 'newCategory') setDialog({ kind: 'newDeck' }); }} />
+            <PlayTable characterId={dmTableOwner(party.id)} dice={dice} overlay={panels > 0} backRef={backRef} onReady={onTableReady} onOpen={(p) => { if (p === 'newCategory') setDialog({ kind: 'newDeck' }); }} />
           </TableHostContext.Provider>
         ) : null}
 
+        {veilUp && focused && desktop && typeof document !== 'undefined'
+          ? createPortal(<div style={{ position: 'fixed', inset: 0, zIndex: 100000 }}><RuneLoader done={tableReady} onHidden={() => setVeilUp(false)} caption="Setting the table" /></div>, document.body)
+          : null}
         {counters.dialog}
         {tray ? <DmSide onClose={() => setTray(false)}><DmDicePanel onClose={() => setTray(false)} /></DmSide> : null}
         {guide ? <DmSide onClose={() => setGuide(false)}><AdversaryInfoPanel onClose={() => setGuide(false)} /></DmSide> : null}

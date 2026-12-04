@@ -358,6 +358,21 @@ export function formatStatLog(side: 'Player' | 'Adversary', name: string, stat: 
   return `**${side} · ${name}**, ${STAT_LABEL[stat]} ${arrow} ${from} → **${to}**`;
 }
 
+/**
+ * A combatant's HP or Stress moved by `delta` (owner, v0.50.10: the + and - on its card on the DM's table), with the
+ * line the encounter's auto-log writes for it. Unknown ids leave the encounter as it was.
+ */
+export function stepCombatantStat(enc: Encounter, cid: string, stat: CombatantStat, delta: number): Encounter {
+  const foe = enc.adversaries.find((c) => c.id === cid);
+  const c = foe ?? enc.allies.flatMap((a) => (a.kind === 'npc' && a.combatant.id === cid ? [a.combatant] : []))[0];
+  if (!c) return enc;
+  const next = combatantDelta(c, stat, delta);
+  const from = (stat === 'hp' ? c.hp : c.stress) ?? 0, to = (stat === 'hp' ? next.hp : next.stress) ?? 0;
+  if (from === to) return enc;
+  const out = changeCombatant(enc, cid, () => next);
+  return enc.options.autoLog ? appendLog(out, 'stat', formatStatLog(foe ? 'Adversary' : 'Player', c.name, stat, from, to)) : out;
+}
+
 // --- lifecycle -------------------------------------------------------------------------------------
 
 /** Make an encounter the session's active one (PRD #21/#35). Also flips its status to 'active'. */

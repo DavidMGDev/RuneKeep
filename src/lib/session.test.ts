@@ -3,6 +3,7 @@ import {
   canEditMembers,
   cloneCombatant,
   combatantDelta,
+  stepCombatantStat,
   completeEncounter,
   deleteLogEntries,
   duplicateEncounter,
@@ -23,6 +24,7 @@ import {
   restartEncounter,
   setActive,
   sortedEncounters,
+  type Combatant,
   type Encounter,
 } from './session';
 
@@ -200,5 +202,23 @@ describe('log editing + reorder (PRD #5/#18)', () => {
   it('keeps only the selected entries (item 3: "leave only")', () => {
     expect(keepOnlyLogEntries(log, new Set(['n1'])).map((e) => e.id)).toEqual(['n1']);
     expect(keepOnlyLogEntries(log, new Set(['n1', 'n2'])).map((e) => e.id)).toEqual(['n1', 'n2']);
+  });
+});
+
+
+describe('stepCombatantStat (v0.50.10)', () => {
+  const foe = { id: 'a1', name: 'Captain', hp: 4, maxHp: 7, stress: 1, maxStress: 3 } as Combatant;
+  const base = { id: 'e', sessionId: 's', index: 0, createdAt: '', name: 'Gate', status: 'active', allies: [], adversaries: [foe], log: [], options: { globalSync: true, autoLog: true } } as unknown as Encounter;
+
+  it('moves the stat one step, held to its maximum, and logs it', () => {
+    const up = stepCombatantStat(base, 'a1', 'hp', 1);
+    expect(up.adversaries[0].hp).toBe(5);
+    expect(up.log).toHaveLength(1);
+    expect(stepCombatantStat({ ...base, adversaries: [{ ...foe, stress: 3 }] }, 'a1', 'stress', 1).log).toHaveLength(0);
+  });
+
+  it('leaves the log alone when auto-log is off, and an unknown id alone entirely', () => {
+    expect(stepCombatantStat({ ...base, options: { ...base.options, autoLog: false } }, 'a1', 'hp', -1).log).toHaveLength(0);
+    expect(stepCombatantStat(base, 'nobody', 'hp', 1)).toBe(base);
   });
 });

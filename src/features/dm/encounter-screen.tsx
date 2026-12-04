@@ -121,9 +121,6 @@ function BottomBar({ label, onCancel, children }: { label: string; onCancel: () 
 
 /** One height for every control in the encounter's top strip. */
 const CTRL_H = 28;
-/** How far a prepared encounter fades what is not a way to start it. Enough to read as waiting,
- *  not so far that the DM cannot see who is in the fight while they set it up. */
-const DIM = 0.4;
 /** The same reflow the combatant panels use, so the headers move with them rather than after. */
 const ROW_SPRING = LinearTransition.duration(180).easing(Easing.out(Easing.cubic));
 
@@ -567,6 +564,15 @@ export function EncounterScreen({ encounterId, partyBeside }: { /** The DM scree
     },
     spawn: (tid, as) => { const t = library.find((x) => x.id === tid); if (t) spawnMany(t, 1, as); },
     edit: (cid) => { const r = findCombatant(cid); if (r) setEditing(r.c); },
+    apply: (fn) => {
+      const now = encRef.current;
+      if (!now) return;
+      const next = fn(now);
+      if (next === now) return;
+      commitEncounter(next);
+      if (encTimer.current) { clearTimeout(encTimer.current); encTimer.current = null; }
+      void saveEncounter(next);
+    },
     change: (cid, fn) => {
       const next = updateCombatant(cid, fn);
       if (!next) return;
@@ -646,20 +652,26 @@ export function EncounterScreen({ encounterId, partyBeside }: { /** The DM scree
   })();
   const statusColor = enc.status === 'active' ? DmRune.accent : enc.status === 'completed' ? DmRune.muted : DmRune.accentDim;
   /**
-   * A PREPARED encounter is visibly WAITING (v0.36, owner).
-   *
-   * Before and after Start looked identical, so nothing on the screen said which button the DM was
-   * meant to press. Everything that is not a way to start or to prepare the fight dims. The panels
-   * dim themselves and fade back to full while they are expanded, so a stat block can still be read
-   * without losing the signal, and an encounter that HAS started looks completely normal, which is
-   * what makes the dim mean something.
+   * A PREPARED encounter says that it is waiting (v0.36, owner; v0.50.10, owner: "they were faded out, but I still could
+   * modify their health"). It used to fade everything that was not Start, which read as locked while every control still
+   * worked. Now nothing fades: a banner at the top says it has not started, what setting it up means, and holds the one
+   * Start button.
    */
   const notStarted = enc.status === 'prepared';
+  const startBanner = notStarted ? (
+    <ChamferBox chamfer={8} fill="rgba(218,162,73,0.08)" stroke={DmRune.accentDim} strokeWidth={1.2} style={{ padding: 12, gap: 8, marginBottom: 4 }}>
+      <Text style={{ color: DmRune.ivory, fontSize: DmType.body + 1, fontFamily: Body.bold, letterSpacing: 1, textTransform: 'uppercase' }}>Not started yet</Text>
+      <Text style={{ color: DmRune.muted, fontSize: DmType.body, fontFamily: Body.regular, lineHeight: DmType.body * 1.45 }}>
+        Set it up now: add adversaries and set their HP and Stress. Start it when the fight begins. From then on it also tracks the party&apos;s Hit Points, Stress, Hope and Armor.
+      </Text>
+      <RuneButton label="Start encounter" kind="primary" height={34} dense dm onPress={onStart} />
+    </ChamferBox>
+  ) : null;
 
   const alliesList = (
     <>
       <Animated.View layout={ROW_SPRING} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: partyBeside ? DmGap.section : 0 }}>
-        <View style={{ opacity: notStarted ? DIM : 1 }}><SectionLabel dm>Allies</SectionLabel></View>
+        <View><SectionLabel dm>Allies</SectionLabel></View>
         <View style={{ flexDirection: 'row', gap: 14 }}>
           {(desk ? reordering === 'allies' : enc.allies.length > 1) ? <RuneButton label={reordering === 'allies' ? 'Done' : 'Reorder'} kind="ghost" height={28} dense dm onPress={() => { playSfx('buttonTap'); allySel.clear(); setReordering((r) => (r === 'allies' ? null : 'allies')); }} /> : null}
           {!desk && reordering !== 'allies' ? <RuneButton label="Library" kind="ghost" height={28} dense dm onPress={() => setLibraryMode('ally')} /> : null}
@@ -667,7 +679,7 @@ export function EncounterScreen({ encounterId, partyBeside }: { /** The DM scree
         </View>
       </Animated.View>
       {!partyBeside && memberAllies.length === 0 && npcAllies.length === 0 ? (
-        <Text style={{ color: DmRune.muted, fontSize: DmType.body, fontFamily: Body.regular, fontStyle: 'italic', opacity: notStarted ? DIM : 1 }}>
+        <Text style={{ color: DmRune.muted, fontSize: DmType.body, fontFamily: Body.regular, fontStyle: 'italic' }}>
           No allies yet. Present party members appear here automatically; add an NPC to fight alongside them.
         </Text>
       ) : null}
@@ -683,7 +695,7 @@ export function EncounterScreen({ encounterId, partyBeside }: { /** The DM scree
           file={files[a.charId]}
           vitals={(partyRef.current && memberVitals(enc, partyRef.current, a.charId)) || { hp: 0, stress: 0, hope: 0, armor: 0 }}
           maxes={partyRef.current && files[a.charId] ? bonusMaxes(memberMaxes(files[a.charId]), memberBonus(enc, partyRef.current, a.charId)) : undefined}
-          dimmed={notStarted}
+         
           editable={editableMembers && !!partyRef.current}
           absent={!!partyRef.current && !isPresent(partyRef.current, a.charId)}
           selected={allySel.ids.has(a.charId)}
@@ -703,7 +715,7 @@ export function EncounterScreen({ encounterId, partyBeside }: { /** The DM scree
             key={a.combatant.id}
             file={files[a.combatant.charId]}
             vitals={charVitalsOf(a.combatant.charId) ?? initialVitals(files[a.combatant.charId])}
-            dimmed={notStarted}
+           
             selected={allySel.ids.has(a.combatant.id)}
             onApply={(k, d) => onCharApply(a.combatant.charId!, k, d)}
             onRequestSet={(k) => setKeypad({ kind: 'char', charId: a.combatant.charId!, key: k })}
@@ -712,7 +724,7 @@ export function EncounterScreen({ encounterId, partyBeside }: { /** The DM scree
             onCards={() => tools.openCards(a.combatant.charId!)}
           />
         ) : (
-        <CombatantPanel key={a.combatant.id} combatant={a.combatant} friendly dimmed={notStarted} selecting={allySel.selecting} selected={allySel.ids.has(a.combatant.id)}
+        <CombatantPanel key={a.combatant.id} combatant={a.combatant} friendly selecting={allySel.selecting} selected={allySel.ids.has(a.combatant.id)}
           onApply={(s, delta) => onCombatantApply(a.combatant.id, s, delta)} onRequestSet={(s) => setKeypad({ kind: 'combatant', id: a.combatant.id, stat: s })}
           onCounter={(counterId, d) => onCombatantCounter(a.combatant.id, counterId, d)}
           onEdit={() => setEditing(a.combatant)} onFell={() => fellCombatant(a.combatant.id)} onRecover={() => recoverCombatant(a.combatant.id)} onDelete={() => deleteCombatants(new Set([a.combatant.id]))}
@@ -740,7 +752,7 @@ export function EncounterScreen({ encounterId, partyBeside }: { /** The DM scree
             archive tile, so three controls that belong together sat at three different heights. */}
         {/* On the DM screen the status and Start are in its title, and the rest are dice. */}
         {desk ? null : <View style={{ gap: 8, marginBottom: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, opacity: notStarted ? DIM : 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: statusColor }} />
             <Text style={{ color: statusColor, fontSize: DmType.body, fontFamily: Body.bold, letterSpacing: 1.4, textTransform: 'uppercase' }}>{enc.status === 'completed' ? 'Finished' : enc.status}</Text>
             {!enc.options.globalSync ? <Text style={{ color: DmRune.muted, fontSize: DmType.micro, fontFamily: Body.bold, letterSpacing: 1, textTransform: 'uppercase' }}>· Self-contained</Text> : null}
@@ -752,7 +764,6 @@ export function EncounterScreen({ encounterId, partyBeside }: { /** The DM scree
               </ChamferBox>
             </DmPress>
             <View style={{ flex: 1 }}>
-              {enc.status === 'prepared' ? <RuneButton label="Start encounter" kind="primary" height={CTRL_H} dense dm onPress={onStart} /> : null}
               {enc.status === 'active' ? <RuneButton label="Finish Encounter" kind="secondary" height={CTRL_H} dense dm onPress={() => setConfirmComplete(true)} /> : null}
               {enc.status === 'completed' ? <RuneButton label="Restart" kind="secondary" height={CTRL_H} dense dm onPress={() => setRestartPrompt(true)} /> : null}
             </View>
@@ -775,19 +786,20 @@ export function EncounterScreen({ encounterId, partyBeside }: { /** The DM scree
         </View>}
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: allySel.selecting || advSel.selecting ? 150 : 90, gap: 8 }}>
+          {startBanner}
           {partyBeside ? null : alliesList}
 
           {/* v0.36.3 (owner): the section header reflows WITH the list. Everything else animated when a
               combatant expanded and this row teleported, which is what made the expand feel broken. */}
           <Animated.View layout={ROW_SPRING} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: partyBeside ? 0 : DmGap.section }}>
-            <View style={{ opacity: notStarted ? DIM : 1 }}><SectionLabel dm>Adversaries</SectionLabel></View>
+            <View><SectionLabel dm>Adversaries</SectionLabel></View>
             <View style={{ flexDirection: 'row', flexShrink: 1, flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 }}>
               {(desk ? reordering === 'adversaries' : enc.adversaries.length > 1) ? <RuneButton label={reordering === 'adversaries' ? 'Done' : 'Reorder'} kind="ghost" height={28} dense dm onPress={() => { playSfx('buttonTap'); advSel.clear(); setReordering((r) => (r === 'adversaries' ? null : 'adversaries')); }} /> : null}
               {!desk && reordering !== 'adversaries' ? <RuneButton label="Library" kind="ghost" height={28} dense dm onPress={() => setLibraryMode('adversary')} /> : null}
               {!desk && reordering !== 'adversaries' ? <RuneButton label="+ Add" accessibilityLabel="Add an adversary" kind="secondary" height={28} dense dm onPress={addAdversary} /> : null}
             </View>
           </Animated.View>
-          {enc.adversaries.length === 0 ? <Text style={{ color: DmRune.muted, fontSize: DmType.body, fontFamily: Body.regular, fontStyle: 'italic', opacity: notStarted ? DIM : 1 }}>{desk ? 'None yet. The Foes die adds one, or spawns a whole group from the library.' : 'None yet, add one, or spawn a whole group from the library.'}</Text> : null}
+          {enc.adversaries.length === 0 ? <Text style={{ color: DmRune.muted, fontSize: DmType.body, fontFamily: Body.regular, fontStyle: 'italic' }}>{desk ? 'None yet. The Foes die adds one, or spawns a whole group from the library.' : 'None yet, add one, or spawn a whole group from the library.'}</Text> : null}
           {reordering === 'adversaries' ? (
             <ReorderList
               rows={orderedAdversaries.map((c) => ({ id: c.id, name: c.name }))}
@@ -802,7 +814,7 @@ export function EncounterScreen({ encounterId, partyBeside }: { /** The DM scree
                 key={c.id}
                 file={files[c.charId]}
                 vitals={charVitalsOf(c.charId) ?? initialVitals(files[c.charId])}
-                dimmed={notStarted}
+               
                 foe
                 selected={advSel.ids.has(c.id)}
                 onApply={(k, d) => onCharApply(c.charId!, k, d)}
@@ -812,7 +824,7 @@ export function EncounterScreen({ encounterId, partyBeside }: { /** The DM scree
                 onCards={() => tools.openCards(c.charId!)}
               />
             ) : (
-            <CombatantPanel key={c.id} combatant={c} dimmed={notStarted} selecting={advSel.selecting} selected={advSel.ids.has(c.id)}
+            <CombatantPanel key={c.id} combatant={c} selecting={advSel.selecting} selected={advSel.ids.has(c.id)}
               onApply={(s, delta) => onCombatantApply(c.id, s, delta)} onRequestSet={(s) => setKeypad({ kind: 'combatant', id: c.id, stat: s })}
               onCounter={(counterId, d) => onCombatantCounter(c.id, counterId, d)}
               onEdit={() => setEditing(c)} onFell={() => fellCombatant(c.id)} onRecover={() => recoverCombatant(c.id)} onDelete={() => deleteCombatants(new Set([c.id]))}

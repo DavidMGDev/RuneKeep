@@ -64,6 +64,8 @@ export interface CardItem extends CardImage {
    *  go to the card's own controls (the carousel won't close it on tap — swipe-down/gear closes). */
   live?: import('react').ReactNode;
   interactive?: boolean;
+  /** v0.50.10: `live` turns its own pages, so it is drawn live on the felt even though the card has `faces` for the hand. */
+  livePages?: boolean;
 }
 
 /**

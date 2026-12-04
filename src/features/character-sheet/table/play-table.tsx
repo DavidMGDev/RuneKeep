@@ -237,7 +237,7 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
       source: c.source,
       faces: c.faces,
       custom: c.live && !c.faces ? <View style={{ width: FORGED_W, height: FORGED_H }} pointerEvents="none">{c.live}</View> : undefined,
-      live: c.interactive && c.live && !c.faces ? <View style={{ width: FORGED_W, height: FORGED_H }}>{c.live}</View> : undefined,
+      live: c.interactive && c.live && (!c.faces || c.livePages) ? <View style={{ width: FORGED_W, height: FORGED_H }}>{c.live}</View> : undefined,
       overlay: on || tokens?.length || cross ? (
         <>
           {tokens?.length ? <View style={StyleSheet.absoluteFill}><BakedTokenLayer tokens={tokens} cardW={FORGED_W} cardH={FORGED_H} /></View> : null}
@@ -2613,6 +2613,10 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
           </svg>
         ))}
 
+        {/* A laid-out deck with nothing in it says so where its cards would lie (v0.50.10). */}
+        {spread && !playground && deck.length === 0 ? (
+          <div style={{ position: 'absolute', left: pad + 40, right: pad + 120, top: pad + 160, textAlign: 'center', color: T.muted, fontFamily: T.medium, fontSize: 14, pointerEvents: 'none', zIndex: 4 }}>{dm?.emptyDeck ?? 'Nothing in this deck yet. Add a card from the sheet.'}</div>
+        ) : null}
         {/* The hand. */}
         {spread || playground ? null : (
           // Only its cards take the pointer: what lies on the felt under the rest of the band (a note, a card) stays in reach.

@@ -14,7 +14,7 @@ import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, 
 
 import { DesktopPortal } from '@/components/desktop-portal';
 import { useDesktop } from '@/hooks/use-desktop';
-import type { Combatant, CombatantStat } from '@/lib/session';
+import type { Combatant, CombatantStat, Encounter } from '@/lib/session';
 import type { VitalKey } from '@/lib/party';
 import { webWatch } from '@/lib/web-store';
 
@@ -39,6 +39,8 @@ export interface EncounterApi {
   edit: (cid: string) => void;
   /** Any change to one combatant, saved at once: the table draws from what is saved. */
   change: (cid: string, fn: (c: Combatant) => Combatant) => void;
+  /** Any change to the whole encounter (a stat moved and its log line), saved at once (v0.50.10). */
+  apply: (fn: (e: Encounter) => Encounter) => void;
   image: (cid: string) => void;
   fell: (cid: string) => void;
   recover: (cid: string) => void;

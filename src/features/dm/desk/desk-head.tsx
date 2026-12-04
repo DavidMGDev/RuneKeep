@@ -7,7 +7,6 @@ import { type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { ChamferBox } from '@/components/chamfer-box';
-import { RuneButton } from '@/components/rune-button';
 import { Body, Display, DmRune } from '@/constants/theme';
 import type { Desktop, DesktopPort } from '@/hooks/use-desktop';
 import type { Encounter } from '@/lib/session';
@@ -57,7 +56,7 @@ function Tabs({ port, screen, views, shown, hasEncounter, onOpen }: { port: Desk
   );
 }
 
-export function DeskHead({ desktop, title, encounter, shown, hasEncounter, onOpen, onPair, onStart }: {
+export function DeskHead({ desktop, title, encounter, shown, hasEncounter, onOpen, onPair }: {
   desktop: Desktop;
   title: string;
   /** The encounter on the screen, when one is. */
@@ -66,7 +65,6 @@ export function DeskHead({ desktop, title, encounter, shown, hasEncounter, onOpe
   hasEncounter: boolean;
   onOpen: (view: DmView) => void;
   onPair: (on: boolean) => void;
-  onStart: () => void;
 }) {
   const { screen, port, beside, canPair } = desktop;
   const waiting = encounter?.status === 'prepared';
@@ -87,7 +85,6 @@ export function DeskHead({ desktop, title, encounter, shown, hasEncounter, onOpe
             </View>
           ) : null}
         </View>
-        {waiting ? <RuneButton label="Start" accessibilityLabel="Start encounter" kind="primary" height={30} dense dm style={{ width: 86 }} onPress={onStart} /> : null}
         {canPair ? (
           <HeadButton what={beside ? 'Hide the party' : 'Show the party'} onPress={() => onPair(!beside)}>
             <Text style={{ color: DmRune.accent, fontSize: 11.5, fontFamily: Body.bold }}>{beside ? 'Hide party' : 'Show party'}</Text>

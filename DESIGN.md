@@ -486,6 +486,18 @@ sheet. Red carries identity, gold is the detail, near-black/ivory are the ground
 - The archive: Type and Domain hold one chip each, a domain narrows classes and subclasses too, and a right click on
   a chip clears everything (lit) or keeps only it (unlit). Double click reads a card; Shift or Ctrl and a click picks.
 
+## v0.50.10: the campaign table is its own
+
+- No Screen die. Which screen shows is the tabs at the top of the left side; All sessions and Back to campaigns moved
+  into Tools. Six dice now.
+- The campaign table comes up behind the sheet's veil ("Setting the table") until its 3D pieces are ready.
+- Its default is not the sheet's hand: every card laid out across the felt (size 200, three or four across), the supply
+  and the deck die along the top, the control dice along the bottom. An empty laid-out deck says so on the felt.
+- An adversary or NPC card on the felt is live: + and - under its Hit Points and Stress, logged like the list's own
+  buttons (`stepCombatantStat`), and a Next page button on a long stat block. In the hand it is the plain paged card.
+- A prepared encounter no longer fades what can still be edited. A Not started yet banner tops it, says what setting it up
+  means, and holds the one Start button.
+
 ## v0.50.9: one die's menu, a real roll
 
 - A Hope or Fear die's right-click menu is that die's alone (reroll it, make it a d20 or a d12 again), plus Roll both dice.

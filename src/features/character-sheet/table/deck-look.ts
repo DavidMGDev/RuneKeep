@@ -164,7 +164,7 @@ export interface DeckLook {
 }
 
 /** What can be split off a row: the control dice and the supply. */
-export const DM_DICE = ['dm-screen', 'dm-fight', 'dm-party', 'dm-foes', 'dm-log', 'dm-cards', 'dm-tools'] as const;
+export const DM_DICE = ['dm-fight', 'dm-party', 'dm-foes', 'dm-log', 'dm-cards', 'dm-tools'] as const;
 export const APART_KEYS = ['cards', 'state', 'sort', 'src:mat', 'src:color', 'src:tok', 'src:die', 'src:domat', ...DM_DICE] as const;
 
 export const DEFAULT_LOOK: DeckLook = {
@@ -617,16 +617,21 @@ export const STARTING_LOOK: DeckLook = cleanLook({
 });
 
 /**
- * The DM screen's first table (v0.49.0): the starting table with room for its seven control dice, a row of their own
- * under the supply.
+ * The DM screen's first table (v0.49.0; v0.50.10, owner: "I want to be able to see all my adversaries at once"). Not
+ * the sheet's hand: every card of the deck laid out across the felt, large enough to read and to work the HP and Stress
+ * buttons on, three or four across. The supply and the deck die keep the top edge and the control dice the bottom, so
+ * the cards have the middle.
  */
-export const DM_STARTING_LOOK: DeckLook = cleanLook({ ...STARTING_LOOK, supX: 0.2, supY: 0.085, ctlX: 0.5, ctlY: 0.22, catX: 0.93, catY: 0.42 });
+export const DM_STARTING_LOOK: DeckLook = cleanLook({
+  ...STARTING_LOOK, handMode: 'spread', size: 200,
+  supX: 0.3, supY: 0.085, supDir: 'row', catX: 0.93, catY: 0.1, ctlX: 0.5, ctlY: 0.92, ctlDir: 'row',
+});
 
 type Box = { left: number; top: number; right: number; bottom: number };
 
 /**
  * The nearest place to `want` where a row reaching `half` each way lies on the felt and on none of `taken` (v0.49.0).
- * The ready-made tables were drawn round three control dice; the DM screen's seven have to find their own room on
+ * The ready-made tables were drawn round three control dice; the DM screen's six have to find their own room on
  * them. `want` itself when nothing is free.
  */
 export function clearSpot(want: { x: number; y: number }, half: { x: number; y: number }, felt: Box, taken: Box[]): { x: number; y: number; clear: boolean } {
@@ -648,7 +653,7 @@ export function clearSpot(want: { x: number; y: number }, half: { x: number; y: 
   return best ? { ...(best as { x: number; y: number }), clear: true } : { x: x0, y: y0, clear: false };
 }
 
-/** What the seven go round: the supply (with the chest past its end) and the deck die, labels and all. */
+/** What the six go round: the supply (with the chest past its end) and the deck die, labels and all. */
 function dmTaken(sup: { x: number; y: number; dir: 'row' | 'column' } | null, chest: boolean, cat: { x: number; y: number }): Box[] {
   const out: Box[] = [{ left: cat.x - 70, right: cat.x + 70, top: cat.y - 52, bottom: cat.y + 72 }];
   if (sup) {
@@ -660,7 +665,7 @@ function dmTaken(sup: { x: number; y: number; dir: 'row' | 'column' } | null, ch
 }
 
 /**
- * Where a long row of control dice is seated (the DM screen's seven): nearest where the look puts it, off the supply,
+ * Where a long row of control dice is seated (the DM screen's six): nearest where the look puts it, off the supply,
  * the deck die, the corner buttons and the cards themselves. A felt too small for that takes them in two rows; only
  * one too small for that as well lets them lie over the hand, in whichever shape covers the least of it.
  */
