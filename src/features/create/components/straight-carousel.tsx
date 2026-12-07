@@ -287,8 +287,7 @@ const Slot = memo(function Slot({ zoom, spacing, side, show, index, item, count,
     if (f > 0 && Math.round(focusIdx.value) === index) {
       // Grow IN PLACE to a SCREEN-anchored target (#108): centred horizontally, top a fixed gap
       // below the border, scale fit so the bottom clears the reserved control band. Never off-screen.
-      const fsScale = Math.min((width - 24) / FORGED_W, (screenH - insetTop - FS_TOP_PAD - FS_BOTTOM_RESERVE) / FORGED_H);
-      const cardCenterScreen = insetTop + FS_TOP_PAD + (FORGED_H * fsScale) / 2;
+      const { scale: fsScale, center: cardCenterScreen } = fullscreenFit(width, screenH, insetTop, railTopWin.value, railH.value, show !== undefined);
       const targetCenterLocal = cardCenterScreen - railTopWin.value; // rail-local Y of that screen point
       const restCenterLocal = railH.value * REST_FRAC;
       x = x * (1 - f);
@@ -882,7 +881,7 @@ export const StraightCarousel = forwardRef<
               <Pressable style={{ position: 'absolute', top: -480, bottom: -160, left: -60, right: -60, zIndex: 201 }} onPress={closeFs} accessibilityRole="button" accessibilityLabel="Close card" />
             ) : null}
             {pointer && fsOpen && (items[center]?.faces?.length ?? 0) > 1 ? (
-              <PageArrows width={width} railTop={railTopWin.value} insetTop={insets.top + fsTopOffset} screenH={screenH} onFlip={flip} />
+              <PageArrows width={width} railTop={railTopWin.value} railHeight={railHSV.value} insetTop={insets.top + fsTopOffset} screenH={screenH} onFlip={flip} />
             ) : null}
             {width > 0
               ? items.map((item, i) =>
@@ -929,10 +928,18 @@ export const StraightCarousel = forwardRef<
  * Desktop (v0.45.0): arrows either side of a focused multi-page card (a class card and its feature pages), so
  * paging is a click rather than a swipe. Placed from the same numbers the focused card's own position uses.
  */
-function PageArrows({ width, railTop, insetTop, screenH, onFlip }: { width: number; railTop: number; insetTop: number; screenH: number; onFlip: (d: number) => void }) {
-  const fsScale = Math.min((width - 24) / FORGED_W, (screenH - insetTop - FS_TOP_PAD - FS_BOTTOM_RESERVE) / FORGED_H);
-  const cardW = FORGED_W * fsScale;
-  const centreY = insetTop + FS_TOP_PAD + (FORGED_H * fsScale) / 2 - railTop;
+function fullscreenFit(width: number, height: number, inset: number, railTop: number, railHeight: number, desktop: boolean) {
+  'worklet';
+  const top = desktop ? Math.max(inset + FS_TOP_PAD, railTop + 16) : inset + FS_TOP_PAD;
+  const bottom = desktop && railHeight > 0 ? Math.min(height - FS_BOTTOM_RESERVE, railTop + railHeight - 12) : height - FS_BOTTOM_RESERVE;
+  const scale = Math.max(0, Math.min((width - 24) / FORGED_W, (bottom - top) / FORGED_H));
+  return { scale, center: top + FORGED_H * scale / 2 };
+}
+
+function PageArrows({ width, railTop, railHeight, insetTop, screenH, onFlip }: { width: number; railTop: number; railHeight: number; insetTop: number; screenH: number; onFlip: (d: number) => void }) {
+  const { scale, center } = fullscreenFit(width, screenH, insetTop, railTop, railHeight, true);
+  const cardW = FORGED_W * scale;
+  const centreY = center - railTop;
   const arrow = (dir: -1 | 1) => (
     <Pressable
       onPress={() => onFlip(dir)}

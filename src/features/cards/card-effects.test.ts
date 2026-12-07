@@ -30,6 +30,15 @@ describe('embedded library cards (v0.10.3)', () => {
       { target: 'severeThreshold', mode: 'set', delta: 16 },
     ]);
   });
+  it('applies an embedded homebrew card modifier override and respects an empty override', () => {
+    const card = { id: 'lc-ward', contentType: 'generic' as const, title: 'Ward', text: '', imageUri: null };
+    const effect = { target: 'evasion' as const, delta: 2 };
+    const file = baseFile({ libraryCards: [card], enabledCardIds: [card.id], cardEffectOverrides: { [card.id]: [effect] } });
+    expect(effectsForCardId(card.id, file)).toEqual([effect]);
+    const cleared = { ...file, cardEffectOverrides: { [card.id]: [] } };
+    expect(toSheetCharacter(file).evasion - toSheetCharacter(cleared).evasion).toBe(2);
+    expect(effectsForCardId(card.id, cleared)).toEqual([]);
+  });
   it('labels a custom card by its title', () => {
     const f = baseFile({ libraryCards: [{ id: 'lc-x', contentType: 'generic', title: 'Relic', text: '', imageUri: null }] });
     expect(sourceLabelForCardId('lc-x', f)).toBe('Relic');

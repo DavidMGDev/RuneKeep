@@ -26,7 +26,48 @@ import type { Expansion, LibraryCard } from './library';
  * cards from inside the class card UI". What is left here is what genuinely belongs to the class and
  * nothing else: its numbers, its Hope feature, its voice, and the two domains it grants.
  */
+export const DOWNTIME_VARIABLES = ['fixed', 'level', 'tier', 'proficiency', 'spellcast', 'agility', 'strength', 'finesse', 'instinct', 'presence', 'knowledge', 'counter'] as const;
+
+export interface ClassDowntimeMove {
+  id: string;
+  title: string;
+  kind: 'short' | 'long' | 'both';
+  cardId: string;
+  functionId: string;
+  direction: 'increase' | 'decrease';
+  variable: (typeof DOWNTIME_VARIABLES)[number];
+  multiply: number;
+  divide: number;
+  plus: number;
+}
+
+export function normalizeDowntimeMoves(raw: unknown): ClassDowntimeMove[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const moves: ClassDowntimeMove[] = [];
+  const ids = new Set<string>();
+  const integer = (value: unknown, fallback: number, min: number, max: number) =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.trunc(value))) : fallback;
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const m = entry as Partial<ClassDowntimeMove>;
+    if (typeof m.id !== 'string' || !m.id || ids.has(m.id) || typeof m.title !== 'string' || !m.title.trim()
+      || typeof m.cardId !== 'string' || !m.cardId || typeof m.functionId !== 'string' || !m.functionId) continue;
+    ids.add(m.id);
+    moves.push({
+      id: m.id, title: m.title.trim().slice(0, 80), cardId: m.cardId, functionId: m.functionId,
+      kind: m.kind === 'short' || m.kind === 'long' ? m.kind : 'both',
+      direction: m.direction === 'decrease' ? 'decrease' : 'increase',
+      variable: m.variable && DOWNTIME_VARIABLES.includes(m.variable) ? m.variable : 'fixed',
+      multiply: integer(m.multiply, 1, 0, 99),
+      divide: integer(m.divide, 1, 1, 99),
+      plus: integer(m.plus, 0, -99, 99),
+    });
+  }
+  return moves;
+}
+
 export interface CustomClassSpec {
+  downtimeMoves?: ClassDowntimeMove[];
   /**
    * WHICH KIND OF CLASS CARD THIS IS (v0.42.3, owner).
    *

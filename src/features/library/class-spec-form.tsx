@@ -28,7 +28,7 @@ import { CounterField, FormSection, SelectRow, TextField } from '@/components/fo
 import { Body, Gap, Rune } from '@/constants/theme';
 import { type CardAdvance, type CardFunction, type FunctionKind, type FunctionState, functionSummary, newFunction, stateOf } from '@/lib/card-functions';
 import { type ClassAttachments } from '@/lib/class-links';
-import { classKeyOf, classProblems, type CustomClassSpec, EMPTY_CLASS_SPEC } from '@/lib/custom-class';
+import { classKeyOf, classProblems, type ClassDowntimeMove, type CustomClassSpec, DOWNTIME_VARIABLES, EMPTY_CLASS_SPEC } from '@/lib/custom-class';
 import { domainLabel } from '@/lib/domain-label';
 import type { LibraryCard } from '@/lib/library';
 
@@ -194,6 +194,45 @@ function ItemPicker({ label, hint, chosen, options, onChange }: { label: string;
   );
 }
 
+function DowntimeMoves({ moves, features, onChange }: { moves: ClassDowntimeMove[]; features: LibraryCard[]; onChange: (moves: ClassDowntimeMove[]) => void }) {
+  const counters = features.flatMap((card) => (card.functions ?? []).filter((fn) => fn.kind === 'counter').map((fn) => ({
+    cardId: card.id, functionId: fn.id, value: JSON.stringify([card.id, fn.id]), label: `${card.title} / ${fn.title}`,
+  })));
+  return (
+    <FormSection title="Downtime moves" hint="Add actions that characters can choose during a rest. Link each action to a counter on one of this class's Feature cards.">
+      {!counters.length ? <Text style={hintStyle}>Link a Feature card with a counter to add a move.</Text> : null}
+      {moves.map((move, index) => {
+        const set = (patch: Partial<ClassDowntimeMove>) => onChange(moves.map((item, i) => i === index ? { ...item, ...patch } : item));
+        const target = JSON.stringify([move.cardId, move.functionId]);
+        return (
+          <View key={move.id} style={{ gap: Gap.hair, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Rune.goldEdge }}>
+            <TextField label="Move name" value={move.title} maxLength={80} onChangeText={(title) => set({ title })} />
+            <SelectRow label="Available during" value={move.kind} options={[{ value: 'short', label: 'Short rest' }, { value: 'long', label: 'Long rest' }, { value: 'both', label: 'Either rest' }]} onChange={(kind) => { if (kind) set({ kind }); }} />
+            <SelectRow label="Feature counter" value={target} options={counters} onChange={(value) => {
+              const counter = counters.find((option) => option.value === value);
+              if (counter) set({ cardId: counter.cardId, functionId: counter.functionId });
+            }} />
+            {!counters.some((option) => option.value === target) ? <Text style={hintStyle}>Choose an available counter to use this move.</Text> : null}
+            <SelectRow label="Change" value={move.direction} options={[{ value: 'increase', label: 'Increase' }, { value: 'decrease', label: 'Decrease' }]} onChange={(direction) => { if (direction) set({ direction }); }} />
+            <SelectRow label="Amount based on" value={move.variable} options={DOWNTIME_VARIABLES.map((value) => ({ value, label: value === 'fixed' ? 'Fixed amount' : value === 'counter' ? 'Current counter value' : value[0].toUpperCase() + value.slice(1) }))} onChange={(variable) => { if (variable) set({ variable }); }} />
+            {move.variable === 'fixed' ? null : <>
+              <CounterField label="Multiply by" value={move.multiply} onChange={(multiply) => set({ multiply })} />
+              <CounterField label="Divide by (round up)" value={move.divide} min={1} onChange={(divide) => set({ divide })} />
+            </>}
+            <CounterField label={move.variable === 'fixed' ? 'Amount' : 'Flat adjustment'} value={move.plus} min={move.variable === 'fixed' ? 0 : -99} onChange={(plus) => set({ plus })} />
+            <RuneButton label="Remove move" kind="ghost" height={38} onPress={() => onChange(moves.filter((_, i) => i !== index))} />
+          </View>
+        );
+      })}
+      <RuneButton label="Add downtime move" kind="secondary" height={42} disabled={!counters.length} onPress={() => {
+        const target = counters[0];
+        if (!target) return;
+        onChange([...moves, { id: `rest-${Date.now().toString(36)}-${moves.length}`, title: 'New downtime move', kind: 'both', cardId: target.cardId, functionId: target.functionId, direction: 'increase', variable: 'fixed', multiply: 1, divide: 1, plus: 1 }]);
+      }} />
+    </FormSection>
+  );
+}
+
 export function ClassSpecForm({ spec, card, attachments, classChoices, itemTitle, onPickItems, onWriteItem, onChange, onClassName, onOpenCard }: {
   spec: CustomClassSpec | undefined;
   /** The class card being edited, so the report can be about it by name. */
@@ -308,6 +347,8 @@ export function ClassSpecForm({ spec, card, attachments, classChoices, itemTitle
               player uses, a counter, a switch or a line to write on, make it a Feature card instead and point it at this class.
             </Text>
           </FormSection>
+
+          <DowntimeMoves moves={s.downtimeMoves ?? []} features={attachments.features} onChange={(downtimeMoves) => set({ downtimeMoves })} />
 
           <FormSection title="Domains it grants" hint="Pick two. This is how the app knows which domain cards a character of this class may take, so it cannot be typed.">
             <View style={chipRow}>

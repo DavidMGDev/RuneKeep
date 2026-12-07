@@ -119,11 +119,17 @@ export function advancedStates(
   const mine = taken.filter((t) => t.key.startsWith(`${card.id}|`));
   if (!mine.length) return states;
   const out = { ...states };
-  for (const t of mine) {
-    const a = card.advances.find((x) => advanceKey(card.id, x.id) === t.key);
-    const f = a && (card.functions ?? []).find((x) => x.id === a.functionId);
-    if (!a || !f || !out[a.functionId]) continue;
-    out[a.functionId] = applyAdvance(f, stateOf(f, out[a.functionId]), advanceAt(a, t.tier).effect).state;
+  const functions = new Map((card.functions ?? []).map((fn) => [fn.id, fn]));
+  for (const [index, take] of mine.entries()) {
+    const advance = card.advances.find((a) => advanceKey(card.id, a.id) === take.key);
+    if (!advance) continue;
+    const fn = functions.get(advance.functionId);
+    if (!fn) continue;
+    const saved = out[fn.id];
+    const appliesToValue = saved && index >= (states[fn.id]?.advancesApplied ?? 0);
+    const advanced = applyAdvance(fn, appliesToValue ? saved : {}, advanceAt(advance, take.tier).effect);
+    functions.set(fn.id, advanced.fn);
+    if (appliesToValue) out[fn.id] = advanced.state;
   }
   return out;
 }

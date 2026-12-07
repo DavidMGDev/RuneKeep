@@ -162,6 +162,7 @@ export function withClassCards(file: CharacterFile, packCards: LibraryCard[]): C
     if (!src) return c;
     const patch: Partial<LibraryCard> = {};
     for (const k of STRIPPED) if (c[k] === undefined && src[k] !== undefined) Object.assign(patch, { [k]: src[k] });
+    if (c.classSpec && src.classSpec?.downtimeMoves && c.classSpec.downtimeMoves === undefined) patch.classSpec = { ...c.classSpec, downtimeMoves: src.classSpec.downtimeMoves };
     if (hasElements(src) && !hasElements(c)) patch.sections = src.sections;
     // A class bannered in its pack after this character took it (Koy, Nov 2026): the held copy has no art to show.
     if (c.contentType === 'class' && !c.imageUri && src.imageUri) patch.imageUri = src.imageUri;

@@ -38,7 +38,7 @@ import { featurePages } from '@/data/class-data';
 import { FORGED_W, ForgedArmorCard, ForgedCard, ForgedLootCard, ForgedTextCard, ForgedWeaponCard } from './components/forged-card';
 import { lootById } from '@/data/loot-data';
 import { armorById, PRIMARY_WEAPONS, SECONDARY_WEAPONS, TIER1_ARMOR, type WeaponKind, weaponById } from '@/data/equipment-data';
-import { CLASS_INVENTORY, isConsumableName, itemOptionId, itemTitle } from '@/data/class-inventory-data';
+import { authoredItemOptionId, CLASS_INVENTORY, isConsumableName, itemOptionId, itemTitle } from '@/data/class-inventory-data';
 import { itemColor } from '@/data/item-colors';
 
 import { useForgedSnapshots } from './components/forged-snapshots';
@@ -48,6 +48,7 @@ import { fanHalfWidth, StraightCarousel, type StraightCarouselHandle, type Strai
 import { type DeckKey, type Draft, isCardDeck, isCarouselDeck, nextMixSlot } from './create-types';
 import { cardsOfType, customSteps, isCustomStep, stepTypeId, typeLabelsFrom } from '@/lib/content-types';
 import { withResolvedPlaque } from '@/lib/card-plaque';
+import { itemTitleFor, MISSING_ITEM } from '@/lib/item-title';
 import { clearDraft, isResumable, loadDraft, saveDraft } from '@/lib/draft-store';
 import { shouldShow } from '@/lib/onboarding-store';
 
@@ -2335,7 +2336,7 @@ export function CreateScreen() {
   );
   const libTitle = (id: string) => pickedCards.find((c) => c.id === id)?.title?.trim() || undefined;
   const heroRows: HeroRow[] = desktop && !authoring
-    ? deckList.map((d) => heroRowFor(d.key, d.label, draft, !d.stub && stepDone(d.key, draft), locked(d.key), { libTitle, carried: carry.length - carryOff.size, carryTotal: carry.length }))
+    ? deckList.map((d) => heroRowFor(d.key, d.label, draft, !d.stub && stepDone(d.key, draft), locked(d.key), { libTitle, inventoryTitle: (id) => itemTitleFor(id, pickedCards), carried: carry.length - carryOff.size, carryTotal: carry.length }))
     : [];
 
   return (
@@ -2731,7 +2732,7 @@ const TRAIT_SHORT: Record<string, string> = { agility: 'Agility', strength: 'Str
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
 /** What one step holds so far, for the desktop hero column: catalog cards as thumbs, everything else as words. */
-function heroRowFor(key: DeckKey, label: string, d: Draft, done: boolean, isLocked: boolean, ctx: { libTitle: (id: string) => string | undefined; carried: number; carryTotal: number }): HeroRow {
+function heroRowFor(key: DeckKey, label: string, d: Draft, done: boolean, isLocked: boolean, ctx: { libTitle: (id: string) => string | undefined; inventoryTitle: (id: string) => string; carried: number; carryTotal: number }): HeroRow {
   const thumbsOf = (ids: (string | null | undefined)[]) => ids.map((id) => (id ? cardById(id)?.thumb : undefined)).filter((t): t is number => typeof t === 'number');
   // A homebrew pick has no bundled thumb; it is named instead.
   const namesOf = (ids: (string | null | undefined)[]) => ids.filter((id): id is string => !!id && !cardById(id)).map((id) => ctx.libTitle(id) ?? 'Homebrew card');
@@ -2750,7 +2751,16 @@ function heroRowFor(key: DeckKey, label: string, d: Draft, done: boolean, isLock
     case 'experiences': text = d.experiences.map((e) => e.title).filter(Boolean).join(', '); break;
     case 'weapons': text = d.weaponsSkipped ? 'None' : [d.weaponPrimaryId, d.weaponSecondaryId].map((id) => (id ? weaponById(id)?.name : null)).filter(Boolean).join(', '); break;
     case 'armor': text = d.armorSkipped ? 'None' : d.armorId ? (armorById(d.armorId)?.name ?? ctx.libTitle(d.armorId) ?? '') : ''; break;
-    case 'inventory': text = d.inventoryItemIds.map((id) => lootById(id)?.name ?? id).join(', '); break;
+    case 'inventory': {
+      const kit = d.className ? CLASS_INVENTORY[d.className]?.choices.flat() ?? [] : [];
+      text = [...d.inventoryItemIds, ...d.inventoryLibIds].map((id) => {
+        const title = ctx.inventoryTitle(id);
+        if (title !== MISSING_ITEM) return title;
+        const printed = kit.find((name) => authoredItemOptionId(name) === id);
+        return printed ? itemTitle(printed) : 'Unavailable item';
+      }).join(', ');
+      break;
+    }
     case 'level': text = d.level ? `Level ${d.level}` : ''; break;
     default: {
       // A custom step holds the picks filed under its type.
@@ -2767,7 +2777,6 @@ function heroRowFor(key: DeckKey, label: string, d: Draft, done: boolean, isLock
     const halves = [d.mixedAncestry.first, d.mixedAncestry.second].map((id) => (id ? (cardById(id)?.label ?? ctx.libTitle(id) ?? 'Homebrew card') : 'second not chosen'));
     text = `Mixed ancestry: ${halves.join(' and ')}`;
   }
-  if (key === 'inventory' && d.inventoryLibIds.length) text = [text, ...d.inventoryLibIds.map((id) => ctx.libTitle(id) ?? 'Homebrew item')].filter(Boolean).join(', ');
   if (!thumbs.length && !text && done && d.skipped?.includes(key)) text = 'Skipped';
   return { key, label, done, locked: isLocked, thumbs, text };
 }

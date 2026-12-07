@@ -41,7 +41,9 @@ function useSpellcastWarnings(spellcastLabel: string | null, spellcastMisplaced:
 }
 
 export function TraitsTab({ traits, onTraits, spellcastTrait }: { traits: Partial<Record<TraitKey, number>>; onTraits: (t: Partial<Record<TraitKey, number>>) => void; spellcastTrait?: TraitKey | null }) {
-  const tap = useDesktopPage() ? 'Click' : 'Tap';
+  const desktop = useDesktopPage();
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<TraitKey | null>(null);
   // v0.25.0: the armed chip is identified by its POSITION in the pool, not by its value. The pool
   // holds two +1s and two 0s, so keying on the value meant tapping the second +1 armed "the +1", and
   // `pool.indexOf(1)` then lit the FIRST one. It worked, but it lit up the wrong chip, which reads as
@@ -66,12 +68,12 @@ export function TraitsTab({ traits, onTraits, spellcastTrait }: { traits: Partia
   // The pool is rebuilt every render, so an index left over from a previous one can dangle.
   const armed = armedIndex != null && armedIndex < pool.length ? pool[armedIndex] : null;
 
-  const placeOn = (key: TraitKey) => {
+  const placeOn = (key: TraitKey, value = armed) => {
     // #258r2: creation traits play ONLY the assignment chime (the numpad tap sound belongs to the
     // sheet's trait buttons, not here).
     const next = { ...traits };
-    if (armed !== null) {
-      next[key] = armed;
+    if (value !== null) {
+      next[key] = value;
       setArmedIndex(null);
       playSfx('cardSelect'); // assigning the armed modifier
     } else if (next[key] !== undefined) {
@@ -92,6 +94,71 @@ export function TraitsTab({ traits, onTraits, spellcastTrait }: { traits: Partia
     playSfx('cardSelect');
     onTraits(next);
   };
+
+  if (desktop) {
+    const endDrag = () => { setDragIndex(null); setDropTarget(null); };
+    const gold = Rune.goldBright;
+    return (
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 14px 24px', display: 'flex', justifyContent: 'center' }}>
+        <div style={{ width: '100%', maxWidth: 860, minWidth: 0, margin: 'auto', display: 'grid', gap: 24, containerType: 'inline-size' }}>
+          <div style={{ display: 'flex', alignItems: 'end', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <h2 style={{ margin: 0, color: Rune.ivory, fontFamily: Display.black, fontSize: 28 }}>Assign traits</h2>
+              <p style={{ margin: '6px 0 0', color: Rune.muted, fontFamily: Body.medium, fontSize: 14 }}>
+                {armed !== null ? `Choose a trait for ${formatModifier(armed)}.` : 'Drag a modifier onto a banner, or select it and choose a trait.'}
+              </p>
+            </div>
+            <RuneButton label="Random" kind="ghost" height={44} muteSfx onPress={randomize} accessibilityLabel="Random traits" />
+          </div>
+          <ChamferBox chamfer={12} fill={Rune.panel} stroke={Rune.goldEdge} strokeWidth={1} style={{ padding: 14, gap: 10 }}>
+            <Text style={{ color: Rune.goldText, fontFamily: Body.bold, fontSize: 13 }} accessibilityLiveRegion="polite">{assignedCount} of 6 assigned</Text>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, minHeight: 46 }}>
+              {pool.map((value, i) => (
+                <button key={`${value}-${i}`} type="button" draggable data-rk-native-drag aria-label={`Modifier ${formatModifier(value)}`}
+                  aria-pressed={armedIndex === i}
+                  onClick={() => { setArmedIndex(armedIndex === i ? null : i); playSfx('buttonTap'); }}
+                  onDragStart={(event) => { event.dataTransfer.setData('text/plain', String(i)); event.dataTransfer.effectAllowed = 'move'; setArmedIndex(null); setDragIndex(i); }}
+                  onDragEnd={endDrag}
+                  style={{ minWidth: 54, height: 46, cursor: 'grab', background: armedIndex === i ? Rune.red : Rune.ink, color: Rune.ivory, border: `1px solid ${gold}`, borderRadius: 4, fontFamily: Display.black, fontSize: 21, opacity: dragIndex === i ? 0.55 : 1 }}>
+                  {formatModifier(value)}
+                </button>
+              ))}
+              {pool.length === 0 && <Text style={{ color: Rune.muted, fontSize: 14 }}>Select a trait to return its modifier to the pool.</Text>}
+            </div>
+          </ChamferBox>
+          <style>{`
+            .rk-trait-targets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+            @container (min-width: 708px) { .rk-trait-targets { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+            @container (max-width: 330px) { .rk-trait-targets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+          `}</style>
+          <div className="rk-trait-targets">
+            {TRAIT_ORDER.map((trait) => {
+              const value = traits[trait.key];
+              const over = dropTarget === trait.key;
+              return (
+                <button key={trait.key} type="button" aria-label={`${trait.label}, ${value === undefined ? 'unassigned' : formatModifier(value)}`}
+                  onClick={() => placeOn(trait.key)}
+                  onDragOver={(event) => { if (dragIndex !== null) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropTarget(trait.key); } }}
+                  onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null); }}
+                  onDrop={(event) => { event.preventDefault(); const value = dragIndex === null ? undefined : pool[dragIndex]; endDrag(); if (value !== undefined) placeOn(trait.key, value); }}
+                  style={{ position: 'relative', height: 156, cursor: 'pointer', border: `1px solid ${over ? gold : 'transparent'}`, background: over ? Rune.panel : 'transparent', color: Rune.ivory, padding: 0 }}>
+                  <View pointerEvents="none" style={{ position: 'absolute', top: 16, bottom: 0, width: 98, left: '50%', marginLeft: -49, opacity: value === undefined && !over ? 0.65 : 1 }}>
+                    <ArtImage source={Art.traitBanner} fit="fill" />
+                  </View>
+                  <div style={{ position: 'relative', display: 'grid', justifyItems: 'center', gap: 4, pointerEvents: 'none' }}>
+                    <View style={{ width: 51, height: 51 }}><ArtImage source={trait.icon} fit="contain" /></View>
+                    <span style={{ fontFamily: Body.bold, color: Rune.goldText, fontSize: 12 }}>{trait.label}</span>
+                    <strong style={{ fontFamily: Display.black, fontSize: 29 }}>{value === undefined ? '\u00b7' : formatModifier(value)}</strong>
+                    <span style={{ fontFamily: Body.bold, color: gold, fontSize: 10, minHeight: 12 }}>{trait.key === spellcastTrait ? 'Spellcast' : ''}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <View style={{ flex: 1, paddingTop: 8 }}>
@@ -123,7 +190,7 @@ export function TraitsTab({ traits, onTraits, spellcastTrait }: { traits: Partia
         )}
       </View>
       <Text style={{ color: Rune.muted, fontSize: 10, fontFamily: Body.medium, textAlign: 'center', marginTop: 2 }}>
-        {armed !== null ? `${tap} a trait to place ${formatModifier(armed)}` : pool.length ? `${tap} a modifier, then a trait. ${tap} a trait to clear it.` : `${assignedCount}/6 set`}
+        {armed !== null ? `Tap a trait to place ${formatModifier(armed)}` : pool.length ? `Tap a modifier, then a trait. Tap a trait to clear it.` : `${assignedCount}/6 set`}
       </Text>
       <View style={{ alignItems: 'center', marginTop: 8, marginBottom: 14 }}>
         <RuneButton label="Random" kind="ghost" dense height={30} muteSfx onPress={randomize} accessibilityLabel="Random traits" />

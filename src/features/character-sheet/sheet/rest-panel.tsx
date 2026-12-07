@@ -5,7 +5,7 @@ import { ChamferBox } from '@/components/chamfer-box';
 import { HoldToConfirm } from '@/components/hold-to-confirm';
 import { RuneButton } from '@/components/rune-button';
 import { Body, Display, Rune } from '@/constants/theme';
-import { applyRestMoves, BASE_REST_MOVES, movesFor, restMoveById, type RestKind, type RestLogEntry, type RestMove, type RestSelection, tierForLevel } from '@/lib/rest';
+import { BASE_REST_MOVES, movesFor, restMoveById, type RestKind, type RestLogEntry, type RestMove, type RestSelection, tierForLevel } from '@/lib/rest';
 import { useDesktop } from '@/hooks/use-desktop';
 import { playSfx } from '@/lib/sfx';
 
@@ -44,13 +44,14 @@ function MoveCard({ move, count, atMax, onAdd, onRemove }: { move: RestMove; cou
  * with Roll (v0.50.3), in which case the panel steps aside and the sheet throws them (`onRoll`). The effects
  * apply to the live resource tracks. "Rest again" lets characters with extra downtime moves take another rest.
  */
-export function RestPanel({ character, moveLimit = BASE_REST_MOVES, rested, onApply, onRoll, onClose }: {
+export function RestPanel({ character, moveLimit = BASE_REST_MOVES, rested, extraMoves = [], onApply, onRoll, onClose }: {
   character: Character;
   /** Ceiling on downtime moves — 3 for a character keeping an elf's Celestial Trance. */
   moveLimit?: number;
   /** A rest that was rolled, opened on what it came to. */
   rested?: RestLogEntry[] | null;
-  onApply: (next: Character) => void;
+  extraMoves?: RestMove[];
+  onApply: (selections: RestSelection[], tier: number) => RestLogEntry[];
   /** Some dice are to be rolled: the whole rest, those ones without a `roll` yet. */
   onRoll: (selections: RestSelection[], tier: number) => void;
   onClose: () => void;
@@ -68,6 +69,7 @@ export function RestPanel({ character, moveLimit = BASE_REST_MOVES, rested, onAp
   /** The rest has gone: a second press in the same frame must not take it twice. */
   const sent = useRef(false);
   const tier = tierForLevel(character.level);
+  const moveById = (id: string) => restMoveById(id) ?? extraMoves.find((move) => move.id === id);
 
   const reset = () => {
     sent.current = false;
@@ -92,21 +94,20 @@ export function RestPanel({ character, moveLimit = BASE_REST_MOVES, rested, onAp
     sent.current = true;
     let k = 0;
     const sels: RestSelection[] = picks.map((id) => {
-      const m = restMoveById(id)!;
-      return { moveId: id, roll: m.dice ? (rolls[k++] ?? undefined) : undefined, withParty };
+      const m = moveById(id);
+      return { moveId: id, roll: m?.dice ? (rolls[k++] ?? undefined) : undefined, withParty };
     });
     if (rolls.includes(null)) { onRoll(sels, tier); return; }
-    const res = applyRestMoves(character, tier, sels);
-    onApply(res.character);
+    const log = onApply(sels, tier);
     playSfx('restComplete'); // #255
-    setResult(res.log);
+    setResult(log);
     setRolling(null);
   };
   // #248 item 6: never roll unasked. If any picked move has a die, ask the player for each result on the
   // keypad (in pick order); otherwise apply straight away. v0.50.3: each keypad also has Roll, and what was
   // left to the app is thrown only once every keypad has been answered.
   const confirm = () => {
-    const diceQueue = picks.map((id, i) => ({ id, i })).filter((x) => restMoveById(x.id)?.dice).map((x) => x.i);
+    const diceQueue = picks.map((id, i) => ({ id, i })).filter((x) => moveById(x.id)?.dice).map((x) => x.i);
     if (diceQueue.length === 0) { finalize([]); return; }
     setRolling({ queue: diceQueue, rolls: [] });
   };
@@ -120,7 +121,7 @@ export function RestPanel({ character, moveLimit = BASE_REST_MOVES, rested, onAp
   // ---- dice-entry phase ----
   if (rolling) {
     const idx = rolling.rolls.length;
-    const move = restMoveById(picks[rolling.queue[idx]]);
+    const move = moveById(picks[rolling.queue[idx]]);
     return (
       <NumberKeypad
         // A fresh pad for each die, so nothing half typed carries into the next.
@@ -187,7 +188,7 @@ export function RestPanel({ character, moveLimit = BASE_REST_MOVES, rested, onAp
   }
 
   // ---- choose moves ----
-  const moves = movesFor(kind);
+  const moves = movesFor(kind, extraMoves);
   const hasPrepare = picks.some((id) => restMoveById(id)?.effect === 'hope');
   if (desktop) {
     const kindWord = kind === 'long' ? 'long' : 'short';

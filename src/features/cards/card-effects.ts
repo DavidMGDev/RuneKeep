@@ -119,7 +119,7 @@ export function rawEffectsForCardId(rawId: string, file?: CharacterFile): CardEf
     // v0.13.2 (#359): authors no longer pick which feature holds the passive — it rides Feature 1 by
     // convention (like Void's Earthkin), so a missing ancestryEffectTrait defaults to 1.
     if (lib.contentType === 'ancestry' && mixedCrossedTrait(file, id) === (lib.ancestryEffectTrait ?? 1)) return [];
-    return libraryCardEffects(lib);
+    return file?.cardEffectOverrides?.[id] ?? libraryCardEffects(lib);
   }
   // #278: a player override replaces a CATALOG card's code-defined effects (custom cards edit their own
   // `effects` above). Override wins so the Modifiers panel + card editor share one source of truth.

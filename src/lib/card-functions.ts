@@ -232,6 +232,8 @@ export type AdvanceEffect =
 
 /** What the player has done to one function. Only the field its kind uses is ever set. */
 export interface FunctionState {
+  /** Card advancement takes already reflected in this saved value. */
+  advancesApplied?: number;
   /** counter */
   n?: number;
   /** text */

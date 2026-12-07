@@ -10,7 +10,7 @@
  */
 import type { CardAdvance, CardFunction } from '@/lib/card-functions';
 import type { CampaignSettings } from '@/lib/campaign-settings';
-import { expansionClassProblems, type CustomClassSpec } from '@/lib/custom-class';
+import { expansionClassProblems, normalizeDowntimeMoves, type CustomClassSpec } from '@/lib/custom-class';
 import type { CardEffect } from '@/lib/modifiers';
 
 /**
@@ -473,6 +473,7 @@ function normalizeClassSpec(raw: unknown): CustomClassSpec | undefined {
   const num = (k: string) => (typeof o[k] === 'number' ? (o[k] as number) : 0);
   const hope = (o.hopeFeature ?? {}) as Record<string, unknown>;
   return {
+    downtimeMoves: normalizeDowntimeMoves(o.downtimeMoves),
     role: o.role === 'page' ? 'page' : o.role === 'base' ? 'base' : undefined,
     startingEvasion: num('startingEvasion'),
     startingHp: num('startingHp'),

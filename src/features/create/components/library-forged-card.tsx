@@ -258,7 +258,7 @@ export function LibraryForgedCard({ card, pack, struckIndex, strikeMarks, functi
           imageUri={card.imageUri}
           colorArt={card.color}
           pageMark={pageMark}
-          bannerArt={card.contentType === 'class'}
+          bannerArt={card.contentType === 'class' || card.contentType === 'feature' || card.classRole === 'feature'}
           multilineTitle
         />
       </Marked>
@@ -296,7 +296,7 @@ export function LibraryForgedCard({ card, pack, struckIndex, strikeMarks, functi
       imageUri={card.imageUri}
       colorArt={card.color}
       pageMark={pageMark}
-      bannerArt={card.contentType === 'class'}
+      bannerArt={card.contentType === 'class' || card.contentType === 'feature' || card.classRole === 'feature'}
       multilineTitle
     />
     </Marked>

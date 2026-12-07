@@ -74,8 +74,8 @@ export function tierForLevel(level: number): number {
   return level <= 1 ? 1 : level <= 4 ? 2 : level <= 7 ? 3 : 4;
 }
 
-export function movesFor(kind: RestKind): RestMove[] {
-  return REST_MOVES.filter((m) => m.kind === kind);
+export function movesFor(kind: RestKind, extra: RestMove[] = []): RestMove[] {
+  return [...REST_MOVES, ...extra].filter((m) => m.kind === kind);
 }
 export function restMoveById(id: string): RestMove | undefined {
   return REST_MOVES.find((m) => m.id === id);
@@ -147,12 +147,16 @@ function applyOne(c: Character, tier: number, m: RestMove, sel: RestSelection): 
 }
 
 /** Apply a rest's selected moves in order. Pure: same inputs (incl. injected rolls) → same output. */
-export function applyRestMoves(c: Character, tier: number, selections: RestSelection[]): { character: Character; log: RestLogEntry[] } {
+export function applyRestMoves(c: Character, tier: number, selections: RestSelection[], applyCustom?: (character: Character, id: string) => RestLogEntry | undefined): { character: Character; log: RestLogEntry[] } {
   let ch = c;
   const log: RestLogEntry[] = [];
   for (const sel of selections) {
     const m = restMoveById(sel.moveId);
-    if (!m) continue;
+    if (!m) {
+      const entry = applyCustom?.(ch, sel.moveId);
+      if (entry) log.push(entry);
+      continue;
+    }
     const res = applyOne(ch, tier, m, sel);
     ch = res.character;
     log.push(m.dice && sel.roll != null ? { ...res.log, roll: sel.roll } : res.log);

@@ -38,6 +38,7 @@ import { hasMartialForm, isMartialStanceId, MARTIAL_FOCUS_CARD_ID } from '@/data
 import { type CardEffect, tierForLevel } from '@/lib/modifiers';
 import { bundledClassOf, customClassCard, customClassFeatures, customClassPages, hasBeastform, playedClass } from '@/lib/played-class';
 import { dressedForClass } from '@/lib/class-identity';
+import { applyClassRest, classRestMoves } from '@/lib/class-downtime';
 import { applyRestMoves, type RestLogEntry, restMoveLimit, type RestSelection, rollRest } from '@/lib/rest';
 import { playSfx } from '@/lib/sfx';
 import { cardCanToggle, cardToLibraryCard, cardTakesNumberInput, catalogIdOf, contentIdOf, editableCardIds, effectsForCardId, findEditableCard, heldCardIds, isPermanentCard, refOf, sourceLabelForCardId, usesFormulaVariable } from '@/features/cards/card-effects';
@@ -1263,7 +1264,7 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
             card={{ ...shim, functions: advancedFunctions(card, file.cardAdvances) }}
             functionStates={advancedStates(card, file.cardFunctions?.[id], file.cardAdvances)}
             variableValue={cardVariableValue}
-            onFunction={(fid, next) => mutateFile({ cardFunctions: { ...(fileRef.current?.cardFunctions ?? {}), [id]: { ...(fileRef.current?.cardFunctions?.[id] ?? {}), [fid]: next } } })}
+            onFunction={(fid, next) => mutateFile({ cardFunctions: { ...(fileRef.current?.cardFunctions ?? {}), [id]: { ...(fileRef.current?.cardFunctions?.[id] ?? {}), [fid]: { ...next, advancesApplied: fileRef.current?.cardAdvances?.filter((take) => take.key.startsWith(`${id}|`)).length ?? 0 } } } })}
           />
         ),
       };
@@ -1756,10 +1757,27 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
     hopeRef.current?.burst(prev.hope.active, next.hope.active);
   }, []);
 
-  const applyRest = useCallback((next: Character) => {
-    withIntent({ kind: 'rest', label: 'Rested' });
-    burstResources(characterRef.current, next);
+  const applyRest = useCallback((selections: RestSelection[], tier: number) => {
+    const file = fileRef.current;
+    const current = characterRef.current;
+    const result = file ? applyClassRest(file, current, tier, selections) : { ...applyRestMoves(current, tier, selections), cardFunctions: undefined };
+    let next = result.character;
+    if (file && result.cardFunctions !== file.cardFunctions) {
+      const updated = { ...file, cardFunctions: result.cardFunctions, resources: { hp: next.hp, stress: next.stress.active, hope: next.hope.active, armor: next.armor.active } };
+      const derived = toSheetCharacter(updated);
+      next = { ...derived, gold: next.gold, portraitUri: next.portraitUri, portraitTransform: next.portraitTransform };
+      fileRef.current = updated;
+      setFile(updated);
+      liveResRef.current = { hp: next.hp, stress: next.stress.active, armor: next.armor.active, hope: next.hope.active, gold: next.gold };
+      withIntent({ kind: 'rest', label: 'Rested' });
+      saveFileRef.current(updated);
+    } else {
+      withIntent({ kind: 'rest', label: 'Rested' });
+    }
+    burstResources(current, next);
+    characterRef.current = next;
     setCharacter(next);
+    return result.log;
   }, [withIntent, burstResources]);
 
   // Confirming Level Up (#239 items 6 + 7): re-derive build stats, keep in-play resource positions
@@ -3031,8 +3049,8 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
         await pause(REST_PANEL_OUT_MS);
       }
       const before = characterRef.current;
-      const { character: after, log } = applyRestMoves(before, tier, done);
-      restLive.current.apply(after);
+      const log = restLive.current.apply(done, tier);
+      const after = characterRef.current;
       playSfx('restComplete');
       // Never over something opened meanwhile.
       if (restLive.current.busy) restLive.current.toasts(before, after);
@@ -3480,7 +3498,7 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
           {floatKind === 'custom' ? (
             <NewCardFlow backRef={newCardBackRef} categoryOverride={newCardCat ?? undefined} customTypes={customCardTypes} initialMode={newCardEntry === 'gear' ? 'catalog' : 'author'} quick={newCardEntry === 'card'} destinations={moveTargets} customCategories={customCategories} onSave={onAddCustomCard} onCancel={() => { setFloatKind(null); setNewCardCat(null); }} onAcquire={onAcquireCard} onAcquireCustom={onAcquireCustom} acquiredIds={acquiredIds} enabledExpansionIds={file?.enabledExpansionIds} experiences={file?.experiences} />
           ) : floatKind === 'rest' ? (
-            <RestPanel key={rested ? 'rolled' : 'choose'} character={character} moveLimit={restMoveLimit(character.restMoves)} rested={rested} onApply={applyRest} onRoll={rollForRest} onClose={() => setFloatKind(null)} />
+            <RestPanel key={rested ? 'rolled' : 'choose'} character={character} moveLimit={restMoveLimit(character.restMoves)} rested={rested} extraMoves={file ? classRestMoves(file) : []} onApply={applyRest} onRoll={rollForRest} onClose={() => setFloatKind(null)} />
           ) : floatKind === 'modifiers' && file ? (
             <StatePanel file={file} history={historyRef.current} onRewind={rewindTo} onCompact={compactTimeline} onClose={() => setFloatKind(null)} />
           ) : floatKind === 'cards' && file ? (

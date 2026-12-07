@@ -141,29 +141,23 @@ function CardText({ style, ...rest }: TextProps) {
   return <Text {...FIXED_TYPE} {...rest} style={[NO_FONT_PAD, style]} />;
 }
 
-/**
- * The generic card's description, sized to what is left under its own title (v0.30.0).
- *
- * v0.36: the title band is fixed (see `fitTitle`), so this no longer counts title lines. `multiline`
- * survives on the props because callers pass it, and it no longer changes the geometry.
- */
 /** How much vertical room the body has, under this card's own title and subtitle. */
-function bodyRoom(title: string, hasSubtitle: boolean): number {
+function bodyRoom(title: string, hasSubtitle: boolean, titleHeight: number): number {
   const named = !!title.trim();
   return (
     FORGED_H - ART_H - 20 - 24 // lower body, less paddingTop / paddingBottom
-    - (named ? BODY_TITLE_H : 0)
+    - (named ? titleHeight : 0)
     - (hasSubtitle ? BODY_SUB_H + 3 : 0) // its own marginTop rides with it
     - (named ? 6 : 0) // the body's marginTop
   );
 }
 
-function BodyText({ body, title, hasSubtitle }: { body: string; title: string; hasSubtitle: boolean }) {
+function BodyText({ body, title, hasSubtitle, titleHeight }: { body: string; title: string; hasSubtitle: boolean; titleHeight: number }) {
   const named = !!title.trim();
   // v0.32.0: the leading may tighten to 1.05 before the font gives way. A description full of blank
   // lines is the case that needed it: it could not fit at the old fixed leading, so it fell through
   // to a truncated line count and printed over the footer on Android.
-  const fit = fitText(body, { width: BODY_TEXT_W, height: bodyRoom(title, hasSubtitle) - FOOTER_GUARD, base: 10.5, lineRatio: BODY_LINE_RATIO, minRatio: MIN_LINE_RATIO });
+  const fit = fitText(body, { width: BODY_TEXT_W, height: bodyRoom(title, hasSubtitle, titleHeight) - FOOTER_GUARD, base: 10.5, lineRatio: BODY_LINE_RATIO, minRatio: MIN_LINE_RATIO });
   return (
     <CardMarkdownBody
       body={body}
@@ -194,10 +188,10 @@ export interface BodyBlock {
  * counted against the room, so a card with three controls shrinks its prose to make space for them
  * rather than running off the bottom.
  */
-function BodyBlocks({ blocks, title, hasSubtitle, controlHeight }: { blocks: BodyBlock[]; title: string; hasSubtitle: boolean; controlHeight: number }) {
+function BodyBlocks({ blocks, title, hasSubtitle, controlHeight, titleHeight }: { blocks: BodyBlock[]; title: string; hasSubtitle: boolean; titleHeight: number; controlHeight: number }) {
   const named = !!title.trim();
   const text = blocks.map((x) => x.text ?? '').filter(Boolean).join('\n\n');
-  const fit = fitText(text, { width: BODY_TEXT_W, height: Math.max(24, bodyRoom(title, hasSubtitle) - FOOTER_GUARD - controlHeight), base: 10.5, lineRatio: BODY_LINE_RATIO, minRatio: MIN_LINE_RATIO });
+  const fit = fitText(text, { width: BODY_TEXT_W, height: Math.max(24, bodyRoom(title, hasSubtitle, titleHeight) - FOOTER_GUARD - controlHeight), base: 10.5, lineRatio: BODY_LINE_RATIO, minRatio: MIN_LINE_RATIO });
   return (
     <View style={{ alignSelf: 'stretch', marginTop: named ? 6 : 0, flexShrink: 1, gap: 4 }}>
       {blocks.map((x) =>
@@ -321,11 +315,15 @@ export function ForgedCard({
   plaqueTheme?: PlaqueTheme;
 }) {
   const theme = plaqueTheme ?? getPlaqueTheme(kindLabel, classKey);
-  // v0.36: the title is sized here, from the text, into a band that never changes height.
-  const titleFit = fitTitle(title, BODY_TEXT_W, BODY_TITLE_H, 17);
+  // Long authored titles can use a second line. Reserve that room before fitting the body.
+  const titleWidth = BODY_TEXT_W - (pageMark ? 20 : 0);
+  const single = fitTitle(title, titleWidth, BODY_TITLE_H, 17);
+  const wraps = multilineTitle && (single.lines > 1 || single.fontSize < 14);
+  const titleFit = wraps ? fitTitle(title, titleWidth, BODY_TITLE_H * 2, 17) : single;
+  const titleHeight = wraps ? BODY_TITLE_H * 2 : BODY_TITLE_H;
   // An Experience's phrase fills the band above its bonus pill (16 px in from each side, 16 above, 58 below).
   const expFit = fitText(experience ? title : '', { width: FORGED_W - 32, height: FORGED_H - ART_H - 74, base: 23, lineRatio: 26 / 23, min: 23 * 0.42, charRatio: 0.58 });
-  void multilineTitle; // the band is fixed now, so a long title shrinks instead of taking rows.
+
   return (
     // No frame border (owner: borders mark SELECTION only) — the parchment edge is the card edge.
     <View style={{ width: FORGED_W, height: FORGED_H, backgroundColor: Rune.sheet, overflow: 'hidden' }}>
@@ -402,7 +400,7 @@ export function ForgedCard({
                   letter table says. The two used to disagree; now the calculation leads and native
                   corrects, and neither can produce an ellipsis. */}
               <CardText
-                numberOfLines={titleFit.lines || 1}
+                numberOfLines={wraps ? undefined : titleFit.lines || 1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.6}
                 style={{ flexShrink: 1, color: Rune.inkText, fontSize: titleFit.fontSize, lineHeight: titleFit.lineHeight, fontFamily: Display.black, letterSpacing: 0.3, textTransform: 'uppercase', textAlign: 'center', ...NO_FONT_PAD }}>
@@ -423,8 +421,8 @@ export function ForgedCard({
               the 10.5/14 typeset exactly, which is most of them. */}
           {bodyAbove}
           {bodyBlocks
-            ? <BodyBlocks blocks={bodyBlocks} title={title} hasSubtitle={!!subtitle} controlHeight={blocksHeight} />
-            : <BodyText body={body} title={title} hasSubtitle={!!subtitle} />}
+            ? <BodyBlocks blocks={bodyBlocks} title={title} hasSubtitle={!!subtitle} titleHeight={titleHeight} controlHeight={blocksHeight} />
+            : <BodyText body={body} title={title} hasSubtitle={!!subtitle} titleHeight={titleHeight} />}
           {bodyBelow}
         </View>
       )}
@@ -574,11 +572,11 @@ const EQUIP_TITLE_H = 19;
  * worse: it allowed two lines while the layout budget below only ever subtracted one, so a two-line
  * potion name ate a line of its own rules text.
  */
-function EquipTitle({ text }: { text: string }) {
-  const fit = fitTitle(text, EQUIP_TEXT_W, EQUIP_TITLE_H, 15);
+function EquipTitle({ text, wrap = false }: { text: string; wrap?: boolean }) {
+  const fit = fitTitle(text, EQUIP_TEXT_W, wrap ? EQUIP_TITLE_H * 2 : EQUIP_TITLE_H, 15);
   return (
     <CardText
-      numberOfLines={fit.lines || 1}
+      numberOfLines={wrap ? undefined : fit.lines || 1}
       adjustsFontSizeToFit
       minimumFontScale={0.6}
       style={{ color: Rune.inkText, fontSize: fit.fontSize, lineHeight: fit.lineHeight, fontFamily: Display.black, letterSpacing: 0.3, textTransform: 'uppercase', textAlign: 'center', ...NO_FONT_PAD }}>
@@ -712,7 +710,7 @@ export function ForgedLootCard({ loot }: { loot: LootDef }) {
         </DividerPlaque>
       </View>
       <View style={{ flex: 1, paddingTop: 19, paddingHorizontal: 16, paddingBottom: 24 }}>
-        <EquipTitle text={loot.name} />
+        <EquipTitle text={loot.name} wrap />
         {/* v0.19.2 item 5: roll + which table it's from (Table 1 = base game, Table 2 = Hope and Fear). */}
         <View style={{ marginTop: 8 }}>
           <StatRow label="Roll" value={`${loot.roll}  ·  Table ${lootTable(loot)}`} />

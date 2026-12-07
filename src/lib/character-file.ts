@@ -293,7 +293,7 @@ export interface CharacterFile {
    * a counter without putting somebody's three back to five. An absent entry is the author's default,
    * derived rather than stored (see `lib/card-functions`), so a card nobody has touched costs nothing.
    */
-  cardFunctions?: Record<string, Record<string, { n?: number; s?: string; i?: number }>>;
+  cardFunctions?: Record<string, Record<string, import('./card-functions').FunctionState>>;
   /**
    * v0.42.1 (owner): level advancements taken FROM A CARD, such as the Brawler's Combo Die.
    *

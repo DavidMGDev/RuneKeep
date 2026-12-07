@@ -187,7 +187,9 @@ const BOOT_SCREEN = `
  * which is where paste lives.
  */
 const NO_NATIVE_DRAG = `
-document.addEventListener('dragstart', function (e) { e.preventDefault(); }, true);
+document.addEventListener('dragstart', function (e) {
+  if (!e.target.closest?.('[data-rk-native-drag]')) e.preventDefault();
+}, true);
 document.addEventListener('contextmenu', function (e) {
   var t = e.target, n = t && t.tagName;
   if (n === 'INPUT' || n === 'TEXTAREA' || (t && t.isContentEditable)) return;

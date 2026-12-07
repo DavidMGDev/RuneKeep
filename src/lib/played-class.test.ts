@@ -1,3 +1,5 @@
+import { applyClassRest, classRestMoves } from './class-downtime';
+import type { ClassDowntimeMove } from './custom-class';
 import { buildDeckJobs } from '@/features/character-sheet/sheet/deck-jobs';
 import { dmDecks } from '@/features/dm/dm-decks';
 import { classLabel, type CharacterFile, parseCharacterFile, serializeCharacterFile, toSheetCharacter } from './character-file';
@@ -155,5 +157,38 @@ describe('a Shaman that survives being saved and loaded', () => {
 describe('the class chips in the card editor', () => {
   it('name each class once, never its pages', () => {
     expect(classTitlesIn([base, page('p1'), { ...page('p2'), title: 'Shaman' }, { ...base, id: 'dup', title: 'shaman ' }])).toEqual(['Shaman']);
+  });
+});
+
+describe('custom class downtime', () => {
+  const move: ClassDowntimeMove = {
+    id: 'restore', title: 'Gather Qi', cardId: 'feature', functionId: 'qi',
+    kind: 'short', direction: 'increase', variable: 'tier', multiply: 2, divide: 1, plus: 1,
+  };
+  const feature: LibraryCard = {
+    id: 'feature', contentType: 'feature', className: 'Shaman', title: 'Internal Energy', text: '', imageUri: null,
+    functions: [{ id: 'qi', title: 'Qi', kind: 'counter', start: 2, max: 6 }],
+    advances: [{ id: 'stronger', functionId: 'qi', label: 'Stronger', tiers: [2], perTier: 1, effect: { kind: 'step', by: 1 } }],
+  };
+  const withMove: LibraryCard = { ...base, classSpec: { ...spec, downtimeMoves: [move, { ...move, id: 'spend', kind: 'long', direction: 'decrease', variable: 'fixed', plus: 2 }] } };
+
+  it('round-trips references, honours rest kind and applies repeated signed moves to the same counter', () => {
+    const saved = parseCharacterFile(serializeCharacterFile(file({ customClassId: base.id, libraryCards: [withMove, feature] })));
+    const ids = classRestMoves(saved).map((m) => m.id);
+    expect(ids).toEqual(['class-rest:short:restore', 'class-rest:long:spend']);
+    const result = applyClassRest(saved, toSheetCharacter(saved), 1, [{ moveId: ids[0] }, { moveId: ids[0] }, { moveId: ids[1] }, { moveId: 'class-rest:long:restore' }]);
+    expect(result.log.map((entry) => entry.amount)).toEqual([3, 1, -2]);
+    expect(result.cardFunctions?.feature.qi.n).toBe(4);
+    expect(classRestMoves({ ...saved, libraryCards: [withMove] })).toEqual([]);
+  });
+
+  it('does not reapply an advancement after a downtime write', () => {
+    const saved = file({ customClassId: base.id, libraryCards: [withMove, feature], cardAdvances: [{ key: 'feature|stronger', tier: 2 }] });
+    const spend = { moveId: 'class-rest:long:spend' };
+    const first = applyClassRest(saved, toSheetCharacter(saved), 2, [spend]);
+    expect(first.cardFunctions?.feature.qi).toMatchObject({ n: 1, advancesApplied: 1 });
+    const second = applyClassRest({ ...saved, cardFunctions: first.cardFunctions }, first.character, 2, [spend]);
+    expect(second.log[0].amount).toBe(-1);
+    expect(second.cardFunctions?.feature.qi.n).toBe(0);
   });
 });
