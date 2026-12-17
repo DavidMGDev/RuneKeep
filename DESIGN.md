@@ -486,6 +486,14 @@ sheet. Red carries identity, gold is the detail, near-black/ivory are the ground
 - The archive: Type and Domain hold one chip each, a domain narrows classes and subclasses too, and a right click on
   a chip clears everything (lit) or keeps only it (unlit). Double click reads a card; Shift or Ctrl and a click picks.
 
+## v0.50.13: a custom class can grant a custom domain
+
+- The class editor's "Domains it grants" lists the expansion's own Domain cards first, then the printed ones, the same
+  list a domain card picks from. Names match the way creation matches them (`classKeyOf`), so case never splits a pair.
+- Level-up offers the homebrew cards of the class's domains up to the new level, read from the character's enabled
+  packs (creation embeds only the level 1 picks). The card taken is copied onto the file, effects on, since the file
+  only accepts domain ids it can resolve.
+
 ## v0.50.11: the campaign table, bigger and clearer
 
 - Its cards are size 260 (about 208 px), and it has the dice selector instead of the chest.

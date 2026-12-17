@@ -221,7 +221,7 @@ export function LevelUpPanel({
   // (each detent re-renders this panel), which reconfigures a LIVE native handler and is what cancelled
   // drags mid-flight — the trigger for the stale-centered-card bug. Creation memoizes this too.
   const items: StraightItem[] = useMemo(
-    () => domainOptions.map((d) => ({ id: d.id, thumb: d.thumb, source: d.source, label: d.title })),
+    () => domainOptions.map((d) => (d.custom ? { id: d.id, custom: d.custom, label: d.title } : { id: d.id, thumb: d.thumb, source: d.source, label: d.title })),
     [domainOptions],
   );
   // The mirror is fine for LABELLING the button (it repaints on the next render anyway)...

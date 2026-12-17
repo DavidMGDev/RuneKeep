@@ -690,6 +690,8 @@ function ContentConfig({ config, onChange, card, siblings, onPickItems, onOpenCa
           card={{ ...card, className: config.className }}
           attachments={attachmentsFor(siblings, card.title)}
           classChoices={classChoices}
+          // v0.50.13 (owner): a class may grant a domain this expansion defines, not only a printed one.
+          domainChoices={domainChoices}
           // v0.42.4 (owner): resolved against EVERY source a picked card can come from, not just the
           // expansion's own gear. See `lib/item-title`.
           itemTitle={(id) => itemTitleFor(id, siblings)}

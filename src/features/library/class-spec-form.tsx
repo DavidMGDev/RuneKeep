@@ -233,7 +233,7 @@ function DowntimeMoves({ moves, features, onChange }: { moves: ClassDowntimeMove
   );
 }
 
-export function ClassSpecForm({ spec, card, attachments, classChoices, itemTitle, onPickItems, onWriteItem, onChange, onClassName, onOpenCard }: {
+export function ClassSpecForm({ spec, card, attachments, classChoices, domainChoices, itemTitle, onPickItems, onWriteItem, onChange, onClassName, onOpenCard }: {
   spec: CustomClassSpec | undefined;
   /** The class card being edited, so the report can be about it by name. */
   card: LibraryCard;
@@ -241,6 +241,8 @@ export function ClassSpecForm({ spec, card, attachments, classChoices, itemTitle
   attachments: ClassAttachments;
   /** Every class this page could belong to: this expansion's own, then the built-in ones. */
   classChoices: string[];
+  /** The domains a class may grant: this expansion's own Domain cards first, then the built-in ones. */
+  domainChoices: string[];
   /**
    * Open the ADD GEAR browser to pick items for one of the three lists (v0.42.3, owner).
    *
@@ -350,22 +352,23 @@ export function ClassSpecForm({ spec, card, attachments, classChoices, itemTitle
 
           <DowntimeMoves moves={s.downtimeMoves ?? []} features={attachments.features} onChange={(downtimeMoves) => set({ downtimeMoves })} />
 
-          <FormSection title="Domains it grants" hint="Pick two. This is how the app knows which domain cards a character of this class may take, so it cannot be typed.">
+          <FormSection title="Domains it grants" hint="Pick two, printed or your own. This is how the app knows which domain cards a character of this class may take, so it cannot be typed.">
             <View style={chipRow}>
-              {ALL_DOMAINS.map((d) => {
-                const chosen = s.domains.includes(d);
+              {domainChoices.map((d) => {
+                const chosen = s.domains.some((x) => classKeyOf(x) === classKeyOf(d));
                 return (
                   <Chip
                     key={d}
                     label={domainLabel(d)}
                     on={chosen}
-                    onPress={() => set({ domains: (chosen ? s.domains.filter((x) => x !== d) : [...s.domains.filter((x) => x.trim()), d]).slice(-2) })}
+                    onPress={() => set({ domains: (chosen ? s.domains.filter((x) => classKeyOf(x) !== classKeyOf(d)) : [...s.domains.filter((x) => x.trim()), d]).slice(-2) })}
                   />
                 );
               })}
             </View>
             <Text style={hintStyle}>
               {s.domains.filter((d) => d.trim()).length === 2 ? `Grants ${s.domains.map(domainLabel).join(' and ')}.` : 'A class grants two. Picking a third replaces the first.'}
+              {domainChoices.some((d) => !(ALL_DOMAINS as readonly string[]).includes(d)) ? '' : ' To grant a domain of your own, make a Domain card in this expansion; it then leads this list.'}
             </Text>
           </FormSection>
 

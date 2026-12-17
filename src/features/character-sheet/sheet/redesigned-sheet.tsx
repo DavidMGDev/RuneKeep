@@ -62,6 +62,8 @@ import { SortPanel } from './sort-panel';
 import Svg, { Circle, Path, Polyline } from 'react-native-svg';
 import { CategoryIconSvg } from './category-icons';
 import { type Expansion, type LibraryCard } from '@/lib/library';
+import { classKeyOf } from '@/lib/custom-class';
+import { listExpansions } from '@/lib/library-store';
 import { ImageCropper } from '@/components/image-cropper';
 import { advancedFunctions, advancedStates } from '@/lib/card-advances';
 import { functionVars, functionVarValues } from '@/lib/function-vars';
@@ -1696,6 +1698,26 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
   // The card the streak belongs to: insisting three times is about ONE card (the desktop menu can equip another
   // without the focus changing, and must not inherit the count).
   const domainOverrideIdRef = useRef<string | null>(null);
+  /**
+   * Homebrew domain cards this character could level into (v0.50.13, owner).
+   *
+   * Creation embeds only the level-one cards it picked, so a custom domain's level 2 to 10 cards live
+   * in the library, in the packs this character was made with. They are read from there when the sheet
+   * opens, and the one a level-up takes is copied onto the file (see `onApplyLevelUp`).
+   */
+  const [packDomainCards, setPackDomainCards] = useState<LibraryCard[]>([]);
+  const packKey = (file?.enabledExpansionIds ?? []).join('|');
+  useEffect(() => {
+    const ids = new Set(packKey.split('|').filter(Boolean));
+    if (!ids.size) { setPackDomainCards([]); return; }
+    let live = true;
+    listExpansions()
+      .then((all) => { if (live) setPackDomainCards(all.filter((e) => ids.has(e.id)).flatMap((e) => e.cards).filter((c) => c.contentType === 'domain')); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [packKey]);
+  const packDomainRef = useRef(packDomainCards);
+  packDomainRef.current = packDomainCards;
   // Level Up (#167): the domain cards available to gain (≤ the NEXT level, in this class's domains,
   // not already owned), the multiclass options, and the class-derived stat defaults.
   const levelData = useMemo(() => {
@@ -1718,6 +1740,16 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
       if (mcDomain && c.domain === mcDomain && (c.level ?? 0) <= halfLevel) return true; // #311
       return false;
     }).map(info);
+    // v0.50.13 (owner): a homebrew class's own domain has homebrew cards, matched by name the way
+    // creation matches them. Embedded copies count too, for a pack since removed from this device.
+    const want = new Set(data.domains.map(classKeyOf));
+    const seen = new Set<string>();
+    for (const c of [...(file.libraryCards ?? []), ...packDomainCards]) {
+      if (c.contentType !== 'domain' || seen.has(c.id) || owned.has(c.id)) continue;
+      seen.add(c.id);
+      if (!want.has(classKeyOf(c.domain)) || (c.level ?? 1) > targetLevel) continue;
+      domainOptions.push({ id: c.id, title: c.title || 'Domain card', domain: c.domain, level: c.level ?? 1, custom: <LibraryForgedCard card={c} pack={packDomainCards} /> });
+    }
     // v0.50.6: the domain a multiclass take THIS level-up would add, so its cards are pickable before the
     // file knows about it. Keyed by domain; the panel merges the one the player chose.
     const multiclassCards: Record<string, DomainCardInfo[]> = {};
@@ -1738,7 +1770,7 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
       subclasses: CATALOG.filter((s) => s.kind === 'subclass' && s.tier === 1 && s.className === c.key).map((s) => ({ id: s.id, label: s.label.replace(/ Foundation$/, '') })),
     }));
     return { domainOptions, multiclassCards, classOptions, defaults: { maxHp: data.startingHp, stressMax: 6, evasion: data.startingEvasion } };
-  }, [file]);
+  }, [file, packDomainCards]);
   const onInfo = useCallback(() => setDamageOpen(true), []);
   const heartRef = useRef<HeartTrackHandle>(null);
   const stressRef = useRef<ChargeTrackHandle>(null);
@@ -1784,7 +1816,18 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
   // (clamped to the new maxes), and CELEBRATE the result — a gained Max HP slot fills with its heart
   // animation and every stat change pops a toast.
   const onApplyLevelUp = useCallback(
-    (next: CharacterFile, steps: string[] = []) => {
+    (taken: CharacterFile, steps: string[] = []) => {
+      // v0.50.13: a homebrew domain card taken from the library is copied onto the file, which only
+      // accepts domain ids it can resolve. Its effects start on, as creation does for its picks.
+      const held = new Set((taken.libraryCards ?? []).map((c) => c.id));
+      const fresh = taken.domainCardIds.filter((id) => !cardById(id) && !held.has(id)).map((id) => packDomainRef.current.find((c) => c.id === id)).filter((c): c is LibraryCard => !!c);
+      const next: CharacterFile = fresh.length
+        ? {
+            ...taken,
+            libraryCards: [...(taken.libraryCards ?? []), ...fresh],
+            enabledCardIds: [...(taken.enabledCardIds ?? []), ...fresh.filter((c) => (c.effects?.length ?? 0) > 0).map((c) => c.id)],
+          }
+        : taken;
       withIntent({ kind: 'level', label: `Levelled up to ${next.level}`, steps });
       setFile(next);
       saveFileRef.current(next);
