@@ -4,6 +4,9 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import Svg, { ClipPath, Defs, Image as SvgImage, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
+import type { CropMask } from '@/components/image-cropper';
+import { Art } from '../art';
+
 const AnimatedImage = Animated.createAnimatedComponent(SvgImage);
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 const VW = 1235;
@@ -13,6 +16,19 @@ const SHINE_BAND = Math.round(VH * 0.42); // a soft light streak that sweeps the
 /** assets/art/new/portraitMask.svg — the chamfered portrait silhouette, used as a clip mask. */
 const MASK_D =
   'M 523 0 L 1071.58 0 L 1174.13 99.8672 C 1193.16 118.282 1217.07 140.225 1235 159.18 L 1235 1604.18 L 804.343 2028.14 C 773.033 1996.58 741.323 1962.05 710.659 1929.68 L 540.106 1749.76 L 346.497 1948.27 C 314.62 1980.88 281.524 2016.05 248.963 2047.76 C 247.855 2022.55 247.991 1996.48 247.814 1971.19 L 0 1733.46 L 0 1264.4 C 0.895821 1258.93 0.651396 1240.09 0.668063 1233.99 L 0.774892 1173.06 L 0.948075 956.603 L 1.75673 165.722 C 10.2044 157.358 19.3047 148.621 28.1188 140.68 C 78.7238 95.0916 127.354 45.9589 178.355 0.92053 L 417.469 0.715848 L 486.705 0.708553 C 494.934 0.708394 515.683 1.1075 523 0 z';
+
+/**
+ * How the sheet frames a portrait, for the cropper's preview (v0.50.14): the photo is 148 by 222 in a
+ * 150 by 282 frame, 3 down from its top, and the frame art runs on below it into the name plate.
+ */
+export const PORTRAIT_ASPECT = 148 / 222;
+export const PORTRAIT_CROP: CropMask = {
+  d: MASK_D,
+  vw: VW,
+  vh: VH,
+  art: { source: Art.portraitFrame as number, x: 0, y: -3 / 222, w: 150 / 148, h: 282 / 222 },
+  previewW: 148,
+};
 
 /**
  * The "no photo yet" portrait button. A plain tap opens the picker; it also gives a quick white flash

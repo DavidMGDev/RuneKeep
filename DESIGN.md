@@ -486,6 +486,22 @@ sheet. Red carries identity, gold is the detail, near-black/ivory are the ground
 - The archive: Type and Domain hold one chip each, a domain narrows classes and subclasses too, and a right click on
   a chip clears everything (lit) or keeps only it (unlit). Double click reads a card; Shift or Ctrl and a click picks.
 
+## v0.50.14: the portrait cropper, and a right click on a card read large
+
+- `components/image-cropper` is rebuilt, still without a library: the picture fills the screen, shaded past the crop and
+  outside the sheet's chamfered mask, with the gold frame drawn over it and a true-size "on the sheet" preview (in the
+  workspace's corner on a phone, beside the controls when the window is 860 px or wider).
+- One finger moves it, two pinch about their middle and twist it, all at once; a double tap zooms to the spot or back
+  out. The mouse: drag, wheel to zoom at the pointer, Shift and the wheel to turn. A straighten ruler turns up to 45
+  degrees either way and zooms in as it turns so no corner shows; it levels itself within 2.5 degrees of square.
+- Turn left and right, Mirror, and presets (Whole, Upper body, Face, Reset). The file is mirrored, turned and cropped
+  in that order, the order the preview's transforms run in, and capped at 2048 px on its long side.
+- The geometry is `lib/crop-math`, tested: the zoom floor and offset clamp are exact (the frame's corners, taken into
+  the picture's axes, span a box that must sit on the picture).
+- The table's card read large: a right press no longer closes it. The right click opens that card's own menu at the
+  pointer, drawn on the window above the card; Escape shuts the menu first, then the card. A row that works on the
+  table or the hand (place, throw, re-arrange) puts the large card away first, and an editor opening does too.
+
 ## v0.50.13: a custom class can grant a custom domain
 
 - The class editor's "Domains it grants" lists the expansion's own Domain cards first, then the printed ones, the same

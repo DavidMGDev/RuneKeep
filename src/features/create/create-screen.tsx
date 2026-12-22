@@ -54,6 +54,7 @@ import { shouldShow } from '@/lib/onboarding-store';
 
 import { campaignWarnings } from '@/lib/campaign-warnings';
 import { ImageCropper } from '@/components/image-cropper';
+import { PORTRAIT_ASPECT, PORTRAIT_CROP } from '@/features/character-sheet/sheet/portrait-image';
 import { assembleClass, assembleClasses, faceMark } from '@/lib/custom-class-pages';
 import { classKeyOf } from '@/lib/custom-class';
 import { type CampaignSettings, campaignNote, EMPTY_CAMPAIGN_SETTINGS, isOptionOn, isStepOn, mergeSettings, optionKey, setKeys, stepKey, syncSteps, toggleKey } from '@/lib/campaign-settings';
@@ -2599,7 +2600,9 @@ export function CreateScreen() {
       {croppingPortrait ? (
         <ImageCropper
           uri={croppingPortrait}
-          aspect={3 / 4}
+          // v0.50.14: the sheet's own shape and mask, so what is chosen here is what the sheet shows.
+          aspect={PORTRAIT_ASPECT}
+          mask={PORTRAIT_CROP}
           title="Position your portrait"
           onCancel={() => setCroppingPortrait(null)}
           onDone={(r) => { setCroppingPortrait(null); void ownImage(r.uri).then((uri) => set({ portraitUri: uri })); }}

@@ -197,7 +197,8 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
 
 
   // ---------------------------------------------------------------- the hand
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number; board?: string } | null>(null);
+  /** `over`: opened by a right click on the card read large, so drawn above it, in window coordinates (v0.50.14). */
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; board?: string; over?: boolean } | null>(null);
   /** The felt's menu, a piece's, or one given whole (a scrap's, a drawn card's, a counter's). */
   const [tableMenu, setTableMenu] = useState<{ x: number; y: number; piece?: PieceHit; given?: MenuSpec } | null>(null);
   /** A token or die on a card right clicked (v0.47.18): its menu, then perhaps its modifiers. */
@@ -2005,7 +2006,8 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
 
 
   // ---------------------------------------------------------------- panels, back, keys
-  useEffect(() => { if (overlay) { setMenu(null); setCopy(null); setTableMenu(null); } }, [overlay]);
+  // The card read large steps aside too (v0.50.14): its menu can open an editor, which it would otherwise cover.
+  useEffect(() => { if (overlay) { setMenu(null); setCopy(null); setTableMenu(null); setViewing((v) => (v && !v.closing ? { ...v, closing: true } : v)); } }, [overlay]);
   useLayoutEffect(() => {
     const host = desktop?.tableHost;
     if (!host) return;
@@ -2022,6 +2024,8 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
   const escRef = useRef<() => boolean>(() => false);
   escRef.current = () => {
     // What is on top goes first: the card read large, then a menu, then the roll's result (v0.47.18).
+    // A menu opened over the card read large (v0.50.14) is above it, so it goes before it.
+    if (menu?.over) { cue('ui:close', 'floatMenuClose'); setMenu(null); return true; }
     if (viewing) { if (!viewing.closing) closeView(); return true; }
     if (writing) { setWriting(null); return true; }
     if (tokMenu) { cue('ui:close', 'floatMenuClose'); setTokMenu(null); return true; }
@@ -2925,7 +2929,10 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
             }} />
           );
         })() : null}
-        {viewing ? <CardViewer key={viewing.id} card={lookup(viewing.id)} live={allById.get(viewing.id)?.interactive ? allById.get(viewing.id)?.live : undefined} from={viewing.from} closing={viewing.closing} onClose={closeView} onGone={() => setViewing(null)} /> : null}
+        {viewing ? <CardViewer key={viewing.id} card={lookup(viewing.id)} live={allById.get(viewing.id)?.interactive ? allById.get(viewing.id)?.live : undefined} from={viewing.from} closing={viewing.closing} onClose={() => { setMenu((m) => (m?.over ? null : m)); closeView(); }} onGone={() => setViewing(null)}
+          // v0.50.14 (owner): a right click on the card read large is a right click on that card. Its menu opens where
+          // the pointer is and the card stays open under it, rather than the click closing it.
+          onMenu={(x, y) => { cue('ui:open', 'floatMenuOpen'); setMenu({ id: viewing.id, x, y, over: true }); }} /> : null}
         {writing && noteList.some((n) => n.id === writing) ? (
           <NoteEditor key={writing} note={noteList.find((n) => n.id === writing)!}
             onEdit={(patch) => { if (patch.phys === false) livePoses.delete(writing); setNotes(editNote(noteNow.current, writing, patch)); }}
@@ -2950,12 +2957,17 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
             }} />
           );
         })() : null}
-        {menu && !overlay && !isNoteId(menu.id) ? (
-          <CardMenu key={`${menu.id},${menu.x},${menu.y}`} id={menu.id} x={menu.x} y={menu.y} tableW={tableW} tableH={tableH} onClose={() => setMenu(null)}
+        {menu && !overlay && !isNoteId(menu.id) ? (() => {
+          // Over the card read large, the menu is drawn on the window above it, and anything that works on the
+          // table or the hand puts the large card away first so the result can be seen.
+          const over = !!menu.over;
+          const thenTable = <A extends unknown[]>(fn?: (...a: A) => void) => (fn && over ? (...a: A) => { closeView(); fn(...a); } : fn);
+          const node = (
+          <CardMenu key={`${menu.id},${menu.x},${menu.y}`} id={menu.id} x={menu.x} y={menu.y} tableW={over ? winW : tableW} tableH={over ? winH : tableH} onClose={() => setMenu(null)}
             spread={spread}
             file={sortFile}
             editCard={editCard}
-            view={() => {
+            view={over ? undefined : () => {
               cue('ui:open', 'cardFullscreenEnter', { volume: 0.6 });
               // Where the card is drawn now: on the table, or in the hand.
               const el = (menu.board ? tableRef.current?.querySelector(`[data-board-card="${CSS.escape(menu.board)}"]`) : handRef.current?.querySelector(`[data-card-id="${CSS.escape(menu.id)}"]`)) as HTMLElement | null;
@@ -2973,15 +2985,17 @@ export function PlayTable({ characterId, dice, sortFile, onSortOpen, overlay: ov
               cue('card:physical', 'cardSelect', { volume: 0.6 });
             } : undefined}
             board={menu.board && !spread ? () => { const u = menu.board!; if (u.startsWith('pg:')) setPgCards((l) => l.filter((b) => b.uid !== u)); else setCopies(copiesRef.current.filter((b) => b.uid !== u)); } : undefined}
-            place={menu.board || spread ? undefined : () => {
+            place={menu.board || spread ? undefined : thenTable(() => {
               const el = handRef.current?.querySelector(`[data-card-id="${CSS.escape(menu.id)}"]`) as HTMLElement | null;
               const r = tableRef.current?.getBoundingClientRect();
               const card = lookup(menu.id);
-              if (el && r && card) takeCopy(card, el.getBoundingClientRect(), { x: r.left + menu.x, y: r.top + menu.y });
-            }}
-            throwIt={menu.board || spread ? undefined : () => throwCopy(menu.id)}
-            arrange={menu.board || !canReorder ? undefined : () => { cue('card:lift', 'cardDragStart', { volume: 0.6 }); setArranging({ id: menu.id, order: deck.map((c) => c.id) }); }} />
-        ) : null}
+              if (el && r && card) takeCopy(card, el.getBoundingClientRect(), over ? { x: menu.x, y: menu.y } : { x: r.left + menu.x, y: r.top + menu.y });
+            })}
+            throwIt={menu.board || spread ? undefined : thenTable(() => throwCopy(menu.id))}
+            arrange={menu.board || !canReorder ? undefined : thenTable(() => { cue('card:lift', 'cardDragStart', { volume: 0.6 }); setArranging({ id: menu.id, order: deck.map((c) => c.id) }); })} />
+          );
+          return over && typeof document !== 'undefined' ? createPortal(<div data-ui="" style={{ position: 'fixed', inset: 0, zIndex: 5001 }}>{node}</div>, document.body) : node;
+        })() : null}
       </div>
       {result ? <RollPopup key={result.dice.map((d) => d.id).join()} result={result} top={plaqueTop} minWidth={barOn ? barBox.w : undefined} box={{ left: winW - tableW, top: 0, width: tableW, height: tableH }} onAccept={() => { cue('ui:tap', 'buttonTap'); setResult(null); }} /> : null}
       {settings ? <LookPanel look={look} onChange={setLook} onClose={() => { cue('ui:close', 'panelClose'); setSettings(false); }} onClearTable={clearAll} boardCount={spread ? 0 : copies.length} pieceCount={looseCount} box={desktop?.screen ?? port} pieces={presetPieces} /> : null}
@@ -3326,7 +3340,7 @@ function summarise(types: DieType[]): string {
  * A card read large (owner, v0.47.17): over the whole window, with room round it, at full quality, the rest dimmed
  * behind. A click anywhere or Escape puts it away.
  */
-function CardViewer({ card, live, from, closing, onClose, onGone }: { card: TableCard | undefined; /** A card with controls on it (a counter), drawn live so they can be used here (Koy, Nov 2026: nowhere on the desk could they be). */ live?: React.ReactNode; /** Where the card was on screen: it grows out of there and goes back to it. */ from?: { left: number; top: number; width: number; height: number }; closing?: boolean; onClose: () => void; onGone: () => void }) {
+function CardViewer({ card, live, from, closing, onClose, onGone, onMenu }: { /** A right click on it: the card's own menu, at the pointer (v0.50.14). */ onMenu?: (x: number, y: number) => void; card: TableCard | undefined; /** A card with controls on it (a counter), drawn live so they can be used here (Koy, Nov 2026: nowhere on the desk could they be). */ live?: React.ReactNode; /** Where the card was on screen: it grows out of there and goes back to it. */ from?: { left: number; top: number; width: number; height: number }; closing?: boolean; onClose: () => void; onGone: () => void }) {
   const [win, setWin] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
   const veil = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -3369,10 +3383,11 @@ function CardViewer({ card, live, from, closing, onClose, onGone }: { card: Tabl
   if (!card || typeof document === 'undefined') return null;
   const k = Math.min((win.h - 64) / FORGED_H, (win.w - 64) / FORGED_W);
   return createPortal(
-    <div data-ui="" role="dialog" aria-label="The card, read large" onPointerDown={(e) => { e.stopPropagation(); onClose(); }} onContextMenu={(e) => { e.preventDefault(); onClose(); }}
+    // A right press no longer closes it: the right click that follows opens the card's menu instead (v0.50.14).
+    <div data-ui="" role="dialog" aria-label="The card, read large" onPointerDown={(e) => { e.stopPropagation(); if (e.button !== 2 || !onMenu) onClose(); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (onMenu) onMenu(e.clientX, e.clientY); else onClose(); }}
       style={{ position: 'fixed', inset: 0, zIndex: 5000, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'zoom-out', pointerEvents: closing ? 'none' : 'auto' }}>
       <div ref={veil} style={{ position: 'absolute', inset: 0, background: 'rgba(6,8,13,0.78)', opacity: 0 }} />
-      <div ref={box} onPointerDown={live ? (e) => e.stopPropagation() : pages > 1 ? (e) => { e.stopPropagation(); cue('card:turn', 'gearScroll2', { volume: 0.5 }); setFace((f) => (f + 1) % pages); } : undefined} style={{ width: FORGED_W * k, height: FORGED_H * k, position: 'relative', boxShadow: '0 30px 80px rgba(0,0,0,0.7)', willChange: 'transform', cursor: live ? 'default' : pages > 1 ? 'pointer' : undefined }}>
+      <div ref={box} onPointerDown={live ? (e) => e.stopPropagation() : pages > 1 ? (e) => { e.stopPropagation(); if (e.button !== 0) return; cue('card:turn', 'gearScroll2', { volume: 0.5 }); setFace((f) => (f + 1) % pages); } : undefined} style={{ width: FORGED_W * k, height: FORGED_H * k, position: 'relative', boxShadow: '0 30px 80px rgba(0,0,0,0.7)', willChange: 'transform', cursor: live ? 'default' : pages > 1 ? 'pointer' : undefined }}>
         <div style={{ position: 'absolute', left: 0, top: 0, width: FORGED_W, height: FORGED_H, transform: `scale(${k})`, transformOrigin: '0 0' }}>
           {live ? <View style={{ width: FORGED_W, height: FORGED_H }}>{live}</View> : <CardFace card={card} hiRes face={face} />}
           {card?.strike && !live ? <View style={StyleSheet.absoluteFill} pointerEvents="none">{card.strike}</View> : null}

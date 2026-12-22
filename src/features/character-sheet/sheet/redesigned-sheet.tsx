@@ -127,7 +127,7 @@ import { movedFirst } from '../gallery-select';
 import { type CardMenuKind } from '../card-menu';
 import { diffStatToasts, type StatToast, StatToastHost } from './stat-toasts';
 import { CardModifiersSheet } from './card-modifiers-sheet';
-import { PortraitImage, PortraitTapButton, type PortraitTransform } from './portrait-image';
+import { PORTRAIT_ASPECT, PORTRAIT_CROP, PortraitImage, PortraitTapButton, type PortraitTransform } from './portrait-image';
 
 // A generic require for the GOLD card's never-drawn source/thumb (it renders its live node). The old
 // temp item image was deleted (#248 item 4) — cards with no art now fall back to their panel colour.
@@ -3347,10 +3347,12 @@ export function RedesignedSheet({ character: initial, characterFile }: { charact
             {/* v0.42.6: position an uploaded portrait before it is kept. At the editor's root, so it
                 covers the sheet rather than being laid out inside it. */}
             {croppingPortrait ? (
-              <DesktopPortal to="side" priority="dialog" onDismiss={() => setCroppingPortrait(null)}>
+              // v0.50.14: the whole window on desktop, with the sheet's own mask and frame drawn over the crop.
+              <DesktopPortal to="modal" priority="dialog" onDismiss={() => setCroppingPortrait(null)}>
               <ImageCropper
                 uri={croppingPortrait}
-                aspect={148 / 222}
+                aspect={PORTRAIT_ASPECT}
+                mask={PORTRAIT_CROP}
                 title="Position your portrait"
                 onCancel={() => setCroppingPortrait(null)}
                 onDone={(r) => { setCroppingPortrait(null); void applyPortrait(r.uri); }}
