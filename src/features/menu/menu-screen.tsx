@@ -1,6 +1,6 @@
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withSpring, withTiming } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Polygon, Polyline, Rect, Stop } from 'react-native-svg';
 
@@ -22,6 +22,13 @@ import { applyStoredMute, setUiMuted } from '@/lib/sfx-prefs';
 
 
 const THUMB_W = 76;
+
+/** The group's shared campaign book, a site of its own. It opens only on a device that has already used an invite link. */
+const CAMPAIGN_BOOK_URL = 'https://godsrumble.pages.dev';
+const openCampaignBook = () => {
+  playSfx('buttonTap');
+  Linking.openURL(CAMPAIGN_BOOK_URL).catch(() => showToast('Could not open the campaign book.'));
+};
 
 /**
  * One ambient row of LOD thumbs drifting sideways forever. Pure transform animation on a single
@@ -148,6 +155,15 @@ function MenuAction({ label, sub, glyph, onPress, delayIndex, locked, labelSize 
  * the button.
  */
 function CampaignsButton({ onPress }: { onPress: () => void }) {
+  return <SmallButton label="Campaigns" hint="Campaigns, for running a game" onPress={onPress} />;
+}
+
+/** Leaves the app for the campaign book's own site. */
+function CampaignBookButton() {
+  return <SmallButton label="Campaign book" hint="Campaign book, opens in your browser" role="link" onPress={openCampaignBook} />;
+}
+
+function SmallButton({ label, hint, role = 'button', onPress }: { label: string; hint: string; role?: 'button' | 'link'; onPress: () => void }) {
   const press = useSharedValue(1);
   const anim = useAnimatedStyle(() => ({ transform: [{ scale: press.value }] }));
   return (
@@ -156,10 +172,10 @@ function CampaignsButton({ onPress }: { onPress: () => void }) {
         onPress={onPress}
         onPressIn={() => { press.value = withSpring(0.95, { damping: 22, stiffness: 320, mass: 0.6 }); }}
         onPressOut={() => { press.value = withSpring(1, { damping: 22, stiffness: 320, mass: 0.6 }); }}
-        accessibilityRole="button"
-        accessibilityLabel="Campaigns, for running a game">
+        accessibilityRole={role}
+        accessibilityLabel={hint}>
         <ChamferBox chamfer={8} fill="rgba(14,17,22,0.9)" stroke={Rune.goldEdge} strokeWidth={1.3} style={{ height: 38, justifyContent: 'center', paddingHorizontal: 20 }}>
-          <Text style={{ color: Rune.goldText, fontSize: 12, fontFamily: Body.bold, letterSpacing: 2.4, textTransform: 'uppercase' }}>Campaigns</Text>
+          <Text style={{ color: Rune.goldText, fontSize: 12, fontFamily: Body.bold, letterSpacing: 2.4, textTransform: 'uppercase' }}>{label}</Text>
         </ChamferBox>
       </Pressable>
     </Animated.View>
@@ -328,6 +344,9 @@ export function MenuScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
             {/* The one DM destination there is. It no longer switches anything. */}
             <CampaignsButton onPress={() => { playSfx('selectCharacter'); router.push('/parties' as Href); }} />
+            <CampaignBookButton />
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
             <MuteToggle muted={muted} onToggle={toggleMute} />
             {/* v0.22.0: the tour is re-openable, not a one-shot you can never find again. */}
             <Pressable
@@ -424,6 +443,7 @@ function DesktopMenu({ rows, muted, onToggleMute, onCharacters, onCards, onCampa
           <View style={{ flex: 1 }}><MenuAction label="Campaigns" sub="Run a game" glyph="campaigns" delayIndex={2} labelSize={20} onPress={onCampaigns} /></View>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <CampaignBookButton />
           <MuteToggle muted={muted} onToggle={onToggleMute} />
           <TipsButton />
         </View>
