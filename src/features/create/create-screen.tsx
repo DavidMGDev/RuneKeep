@@ -896,12 +896,12 @@ export function CreateScreen() {
       return weaponSlot === 'primary' ? [...cards, SKIP_WEAPONS] : cards;
     }
     if (deck === 'armor') {
-      return [...TIER1_ARMOR.filter((a) => !a.expansion || picked.has(a.expansion)).map((a) => forgedItem(a.id, a.name, <ForgedArmorCard armor={a} />)), ...(libContent?.armor ?? []).map((lc) => keepLib(lc)), SKIP_ARMOR];
+      return [...TIER1_ARMOR.filter((a) => !a.expansion || picked.has(a.expansion)).map((a) => forgedItem(a.id, a.name, <ForgedArmorCard armor={a} />)), ...unclaimedItems(libContent?.armor ?? [], libContent?.classes ?? []).filter((c) => (c.armor?.tier ?? 1) === 1).map((lc) => keepLib(lc)), SKIP_ARMOR];
     }
     if (deck === 'inventory') {
       // Creation inventory shows ONLY the player's per-class CHOICES (#136). The default kit
       // (torch/rope/supplies) and gold are NOT shown here — they belong to the sheet. Custom
-      // in-creation items were removed; homebrew items come from Library expansions.
+      // in-creation items were removed; a homebrew class hands out its own.
       //
       // v0.26.0: ONE choice at a time. `invChoice` selects which of the guide's two groups is on
       // screen, so choice 1 offers the first pair and choice 2 the second.
@@ -935,10 +935,9 @@ export function CreateScreen() {
           custom: archive ? <ForgedLootCard loot={archive} /> : <ForgedCard title={itemTitle(name)} kindLabel={isConsumableName(name) ? 'Consumable' : 'Item'} body={`${cap(name)}.`} accentDeep={Rune.panel} colorArt={itemColor(name)} multilineTitle />,
         }));
       });
-      // Homebrew inventory rides the first choice, so it is offered once rather than twice; never an item a custom
-      // class hands out as its own (v0.50.6, owner: the Shaman's firewood turned up for a Warrior).
-      const lib = invChoice === 0 ? unclaimedItems(libContent?.inventory ?? [], libContent?.classes ?? []).map((c) => keepLib(c)) : [];
-      return [...optionCards, ...lib, keep(`invskip|${invChoice}`, () => skipInventoryCard(invChoice))];
+      // v0.50.16 (users): a printed class offers its printed pair and nothing else. Every homebrew item in every
+      // picked pack used to ride along here; those are added from the sheet's ADD GEAR.
+      return [...optionCards, keep(`invskip|${invChoice}`, () => skipInventoryCard(invChoice))];
     }
     if (!isCardDeck(deck)) return [];
     switch (deck) {
@@ -1293,7 +1292,7 @@ export function CreateScreen() {
       }
       if (deck === 'inventory') {
         const ids = new Set(invGroups[invChoice] ?? []);
-        // Homebrew inventory rides Choice 1 (see `rawItems`), so it is cleared by anything that answers it.
+        // A draft from before v0.50.16 may still hold a homebrew item on Choice 1: answering it clears that.
         const clearLib = invChoice === 0 ? { inventoryLibIds: [] } : {};
         // v0.26.0: taking nothing answers THIS choice, and clears whatever it had chosen.
         if (id.startsWith('inventory-skip')) {
@@ -1301,13 +1300,6 @@ export function CreateScreen() {
           if (skips.has(invChoice)) skips.delete(invChoice);
           else skips.add(invChoice);
           set({ inventorySkips: [...skips], inventorySkipped: false, inventoryItemIds: draft.inventoryItemIds.filter((x) => !ids.has(x)), ...clearLib });
-          return;
-        }
-        // v0.10.3: a homebrew inventory card, offered beside the potions on Choice 1.
-        // v0.43.3 (playtest): it answers that choice like they do, instead of being a free third pick.
-        if (!ids.has(id) && (libContent?.inventory ?? []).some((c) => c.id === id)) {
-          const had = draft.inventoryLibIds.includes(id);
-          set({ inventoryLibIds: had ? [] : [id], inventoryItemIds: draft.inventoryItemIds.filter((x) => !ids.has(x)), inventorySkips: (draft.inventorySkips ?? []).filter((c) => c !== invChoice), inventorySkipped: false });
           return;
         }
         // optional items: pick up to TWO (#136), replacing the oldest like domains. Any pick clears skip.

@@ -27,8 +27,8 @@ const itemIdsOf = (c: LibraryCard): string[] => {
 };
 
 /**
- * Homebrew items any other class may start with (owner, v0.50.6): every installed item but the ones a custom class
- * hands out as its own starting items, which belong to that class alone.
+ * Homebrew gear any other class may start with (owner, v0.50.6): every installed piece but the ones a custom class
+ * hands out as its own, which belong to that class alone. Creation's armor step reads it.
  */
 export function unclaimedItems(items: LibraryCard[], classes: LibraryCard[]): LibraryCard[] {
   const claimed = new Set(classes.flatMap(itemIdsOf));

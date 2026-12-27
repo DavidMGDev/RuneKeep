@@ -65,6 +65,14 @@ export function snapAngle(deg: number, within = 2.5): number {
 }
 
 /**
+ * The same view over the same picture at another pixel size (v0.50.16).
+ *
+ * Android's `Image.getSize` answers with the size it DECODED, which is a fraction of a big photo's, while the
+ * manipulator loads every pixel. Cropping one with the other's numbers took the top left corner.
+ */
+export const rescaleView = (v: CropView, fromW: number, toW: number): CropView => ({ ...v, s: (v.s * fromW) / toW });
+
+/**
  * The crop, in the pixels of the picture once it has been turned.
  *
  * Every image manipulator this app runs on (canvas, Android's Matrix, iOS's UIView) turns a picture

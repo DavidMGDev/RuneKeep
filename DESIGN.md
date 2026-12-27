@@ -486,6 +486,13 @@ sheet. Red carries identity, gold is the detail, near-black/ivory are the ground
 - The archive: Type and Domain hold one chip each, a domain narrows classes and subclasses too, and a right click on
   a chip clears everything (lit) or keeps only it (unlit). Double click reads a card; Shift or Ctrl and a click picks.
 
+## v0.50.16: the crop lands where it was framed, and creation offers only starting gear
+
+- The cropper baked with the size `Image.getSize` gave it, which on Android is the DECODED size: a big photo is read
+  smaller than it is, and the crop then landed in its top left corner. `bakeCrop` measures the picture it cuts.
+- Creation's inventory step shows a printed class's own pair (a homebrew class already showed only its own lists).
+  Homebrew items come from ADD GEAR on the sheet. The armor step takes tier 1 homebrew armor no class claims.
+
 ## v0.50.15: a shared character carries the expansions it depends on
 
 - Share puts every homebrew pack the character needs into the `.rune`, whole: every pack enabled when it was made

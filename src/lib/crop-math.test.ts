@@ -1,4 +1,4 @@
-import { clampView, coverScale, cropRect, placePath, snapAngle, viewAt } from './crop-math';
+import { clampView, coverScale, cropRect, placePath, rescaleView, snapAngle, viewAt } from './crop-math';
 
 /** Every frame corner, taken into the picture's own axes, lies on the picture. */
 function covered(v: { s: number; deg: number; cx: number; cy: number }, w: number, h: number, fw: number, fh: number) {
@@ -52,6 +52,13 @@ describe('crop-math', () => {
     expect(cropRect({ s: 0.5, deg: 90, cx: 0, cy: 0 }, w, h, fw, fh)).toEqual({ turned: true, originX: 200, originY: 300, width: 400, height: 600 });
     // Moved right on screen, the crop moves left in the picture.
     expect(cropRect({ s: 1, deg: 0, cx: 100, cy: 0 }, w, h, fw, fh).originX).toBe(400);
+  });
+
+  it('crops the same part of a photo that was measured at a quarter of its size', () => {
+    const v = { s: 0.5, deg: 0, cx: 40, cy: -10 };
+    const small = cropRect(v, w, h, fw, fh);
+    const big = cropRect(rescaleView(v, w, w * 4), w * 4, h * 4, fw, fh);
+    expect(big).toEqual({ turned: false, originX: small.originX * 4, originY: small.originY * 4, width: small.width * 4, height: small.height * 4 });
   });
 
   it('places a path into a box', () => {

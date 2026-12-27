@@ -33,7 +33,7 @@ import { useStageScale } from '@/components/design-stage';
 import { RuneButton } from '@/components/rune-button';
 import { Body, Display, Rune } from '@/constants/theme';
 import { useDesktop, useDesktopPage } from '@/hooks/use-desktop';
-import { clampView, coverScale, cropRect, MAX_ZOOM, placePath, snapAngle, viewAt } from '@/lib/crop-math';
+import { clampView, coverScale, cropRect, MAX_ZOOM, placePath, rescaleView, snapAngle, viewAt } from '@/lib/crop-math';
 import { playSfx } from '@/lib/sfx';
 
 export interface CropResult {
@@ -455,15 +455,19 @@ export async function bakeCrop(
   fh: number,
   mirrored: boolean,
 ): Promise<CropResult> {
-  const { manipulateAsync, FlipType, SaveFormat } = await import('expo-image-manipulator');
-  const r = cropRect(v, src.width, src.height, fw, fh);
-  const long = Math.max(r.width, r.height);
-  const actions = [
-    ...(mirrored ? [{ flip: FlipType.Horizontal }] : []),
-    ...(r.turned ? [{ rotate: v.deg }] : []),
-    { crop: { originX: r.originX, originY: r.originY, width: r.width, height: r.height } },
-    ...(long > 2048 ? [{ resize: r.width >= r.height ? { width: 2048 } : { height: 2048 } }] : []),
-  ];
-  const out = await manipulateAsync(uri, actions, { compress: 0.92, format: SaveFormat.JPEG });
+  const { ImageManipulator, FlipType, SaveFormat } = await import('expo-image-manipulator');
+  // Measured on the picture the crop is actually taken from; `src` is only what the screen was drawn with.
+  const context = ImageManipulator.manipulate(uri);
+  const full = await context.renderAsync();
+  const r = cropRect(rescaleView(v, src.width, full.width), full.width, full.height, fw, fh);
+  full.release();
+  if (mirrored) context.flip(FlipType.Horizontal);
+  if (r.turned) context.rotate(v.deg);
+  context.crop({ originX: r.originX, originY: r.originY, width: r.width, height: r.height });
+  if (Math.max(r.width, r.height) > 2048) context.resize(r.width >= r.height ? { width: 2048 } : { height: 2048 });
+  const image = await context.renderAsync();
+  const out = await image.saveAsync({ compress: 0.92, format: SaveFormat.JPEG });
+  context.release();
+  image.release();
   return { uri: out.uri, width: out.width, height: out.height };
 }
