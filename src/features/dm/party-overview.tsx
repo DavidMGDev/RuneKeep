@@ -20,6 +20,7 @@ import { LoadingScreen } from '@/components/loading-screen';
 import { showToast } from '@/components/toast';
 import { NumberKeypad } from '@/features/character-sheet/sheet/number-keypad';
 import { type CharacterFile } from '@/lib/character-file';
+import { usePackPrompt } from '@/features/share/use-pack-prompt';
 import { importCharacter, listCharacters, saveCharacter } from '@/lib/character-store';
 import { partyEffectsOf, setPartyEffects } from '@/lib/dm-cards';
 import { initialVitals, memberMaxes } from '@/lib/dm-vitals';
@@ -258,15 +259,16 @@ export function PartyOverviewScreen({ partyId: given, fight }: { /** The DM scre
     setPicking(false);
   }, [party, files, commit]);
 
+  const { ask: askPacks, dialog: packDialog } = usePackPrompt(true);
   const onImport = useCallback(async () => {
-    const imported = await importCharacter();
+    const imported = await importCharacter(askPacks);
     if (!imported || !party) return;
     const all = await listCharacters();
     setFiles(Object.fromEntries(all.map((f) => [f.id, f])));
     const f = all.find((c) => c.id === imported.id) ?? imported;
     commit(addMembers(party, [{ charId: f.id, vitals: initialVitals(f) }]));
     setPicking(false);
-  }, [party, commit]);
+  }, [party, commit, askPacks]);
 
   /** Jump the list to a member and flash them, so the tap lands somewhere the DM can see. */
   const focusMember = (charId: string) => {
@@ -411,6 +413,7 @@ export function PartyOverviewScreen({ partyId: given, fight }: { /** The DM scre
           onClose={() => setGlobalOpen(false)}
         />
       ) : null}
+      {packDialog}
     </AppScreen>
     </StatRadialProvider>
   );

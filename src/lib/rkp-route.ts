@@ -19,6 +19,8 @@
  */
 
 import type { CharacterFile } from './character-file';
+import { packsToInstall } from './character-bundle';
+import type { Expansion } from './library';
 import { parseRkp, type RkpKind } from './rkp';
 
 /** Where the user is when the file arrives. */
@@ -32,7 +34,7 @@ export type AppLocation =
 
 export type RouteOutcome =
   /** Ask to import a character; `replaces` is set when it collides with one already on the device. */
-  | { action: 'confirm-character'; name: string; replaces: string | null }
+  | { action: 'confirm-character'; name: string; replaces: string | null; /** v0.50.15: packs it depends on that are not here yet; saying no imports nothing. */ needs: Expansion[] }
   /** Ask to install/update an expansion. */
   | { action: 'confirm-expansion'; name: string }
   /** A single card can only be received onto a sheet; tell the user where it belongs. */
@@ -49,6 +51,8 @@ export interface RouteInput {
   location: AppLocation;
   /** Ids already on the roster, for collision detection. */
   existingCharacterIds: readonly string[];
+  /** The packs installed here, to tell which ones a character brings that are missing (v0.50.15). */
+  installed?: readonly Expansion[];
 }
 
 /**
@@ -89,13 +93,15 @@ const DEFER_REASON: Record<Exclude<AppLocation, 'idle'>, string> = {
   creating: 'You are part-way through making a hero. Finish or save that first, then import from the main menu.',
 };
 
-export function routeIncoming({ text, location, existingCharacterIds }: RouteInput): RouteOutcome {
+export function routeIncoming({ text, location, existingCharacterIds, installed = [] }: RouteInput): RouteOutcome {
   let kind: RkpKind;
   let payload: unknown;
+  let offered: Expansion[] = [];
   try {
     const parsed = parseRkp(text);
     kind = parsed.kind;
     payload = parsed.payload;
+    if (parsed.kind === 'character') offered = parsed.expansions ?? [];
   } catch (e) {
     return { action: 'reject', message: friendlyError(e instanceof Error ? e.message : String(e)) };
   }
@@ -113,7 +119,7 @@ export function routeIncoming({ text, location, existingCharacterIds }: RouteInp
   if (kind === 'character') {
     const file = payload as CharacterFile;
     const collides = existingCharacterIds.includes(file.id);
-    return { action: 'confirm-character', name: file.name, replaces: collides ? file.name : null };
+    return { action: 'confirm-character', name: file.name, replaces: collides ? file.name : null, needs: packsToInstall(offered, installed) };
   }
 
   const exp = payload as { name?: string };

@@ -19,7 +19,9 @@ import { asCopy, asUpdate, planImports } from '@/lib/import-characters';
 import { markMemberUpdated } from '@/lib/party';
 import { listParties, saveParty } from '@/lib/party-store';
 import { type Expansion, isEnabledForCreation } from '@/lib/library';
-import { listExpansions } from '@/lib/library-store';
+import { listExpansions, saveExpansion } from '@/lib/library-store';
+import { packsToInstall } from '@/lib/character-bundle';
+import { usePackPrompt } from '@/features/share/use-pack-prompt';
 import { playSfx } from '@/lib/sfx';
 import { showToast } from '@/components/toast';
 import { NameDialog } from '@/features/dm/dm-ui';
@@ -147,6 +149,7 @@ export function RosterScreen() {
   const [importError, setImportError] = useState<string | null>(null);
   /** v0.35: an incoming character whose id is already on the roster, waiting on update-or-copy. */
   const [collision, setCollision] = useState<CharacterFile | null>(null);
+  const { ask: askPacks, dialog: packDialog, open: packAsking } = usePackPrompt();
   const [movingChar, setMovingChar] = useState<CharacterFile | null>(null);
   const [folderActions, setFolderActions] = useState<Folder | null>(null);
   const [renamingFolder, setRenamingFolder] = useState<Folder | null>(null);
@@ -250,8 +253,19 @@ export function RosterScreen() {
 
   const onImport = useCallback(async () => {
     try {
-      const incoming = await pickCharacterFiles();
-      if (!incoming?.length) return;
+      const picked = await pickCharacterFiles();
+      if (!picked?.length) return;
+      // v0.50.15 (owner): a character comes in with the packs it depends on, or not at all.
+      const needs = packsToInstall(picked.flatMap((p) => p.expansions), await listExpansions());
+      const needy = new Set(needs.map((e) => e.id));
+      const dependent = picked.filter((p) => p.expansions.some((e) => needy.has(e.id)));
+      let incoming = picked.map((p) => p.file);
+      if (needs.length) {
+        const who = dependent.length === 1 ? dependent[0].file.name : `${dependent.length} of these characters`;
+        if (await askPacks(needs, who)) for (const e of needs) await saveExpansion(e);
+        else incoming = picked.filter((p) => !dependent.includes(p)).map((p) => p.file);
+        if (!incoming.length) return;
+      }
       const roster = (files ?? []).map((f) => ({ id: f.id, name: f.name }));
       const plan = planImports(incoming, roster);
       // ONE file that collides is the case where the answer could go either way, so it asks. A
@@ -273,7 +287,7 @@ export function RosterScreen() {
     } catch (e) {
       setImportError(e instanceof Error ? e.message : 'Could not read that file');
     }
-  }, [reload, files, applyUpdate]);
+  }, [reload, files, applyUpdate, askPacks]);
 
   if (!files) return <LoadingScreen label="Summoning the roster" />;
 
@@ -304,7 +318,7 @@ export function RosterScreen() {
   keys.current = {
     order: visibleIds,
     selected: selected?.id ?? null,
-    modal: !!(actionsFor || confirmDelete || collision || importError || movingChar || folderActions || newFolder || renamingChar || renamingFolder || pickerExps),
+    modal: !!(actionsFor || confirmDelete || collision || packAsking || importError || movingChar || folderActions || newFolder || renamingChar || renamingFolder || pickerExps),
   };
 
   const toggle = (key: string) => {
@@ -488,6 +502,7 @@ export function RosterScreen() {
         />
       ) : null}
 
+      {packDialog}
       {collision ? (
         <PopupDialog
           title={`${collision.name} is already here`}

@@ -1,8 +1,7 @@
 ## Android changes
 
-- A new portrait cropper. Move the picture with one finger, pinch to zoom and twist two fingers to turn it, all at once. Double tap to zoom in or back out.
-- It shows the sheet's own portrait shape and gold frame over the picture, and a small preview at the size the sheet draws it.
-- Straighten with the ruler, turn a quarter left or right, mirror it, or pick a preset: Whole, Upper body or Face.
-- The same cropper is used when you make a character.
+- Sharing a character now also sends every expansion it depends on: each pack that was turned on when it was made, and any pack it uses cards from.
+- Opening a shared character that needs a pack you don't have asks first. Import both brings in the character and its packs; Cancel brings in nothing.
+- Importing from the roster or into a DM party asks the same way. In a batch, Cancel still imports the characters that need nothing new.
 
 Download **RuneKeep-android.apk** (arm64-v8a, $mb MB).

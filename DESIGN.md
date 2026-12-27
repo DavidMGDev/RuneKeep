@@ -486,6 +486,17 @@ sheet. Red carries identity, gold is the detail, near-black/ivory are the ground
 - The archive: Type and Domain hold one chip each, a domain narrows classes and subclasses too, and a right click on
   a chip clears everything (lit) or keeps only it (unlit). Double click reads a card; Shift or Ctrl and a click picks.
 
+## v0.50.15: a shared character carries the expansions it depends on
+
+- Share puts every homebrew pack the character needs into the `.rune`, whole: every pack enabled when it was made
+  (`enabledExpansionIds`), plus any pack it holds a card from, the rule for characters made before that list. The packs
+  are stamped as a pack share stamps them (`afterShare`) and their pictures embedded. Official packs go by id only.
+- Opening one asks once for the packs that are missing or older here: "depends on X, which is not in your library".
+  Yes installs them, then the character; Cancel brings in nothing. A roster batch asks once for all of them, and
+  Cancel still imports the sheets that need nothing new. The DM party imports ask the same, in the DM frame.
+- `lib/character-bundle` holds the rules; `features/share/use-pack-prompt` is the dialog. The format is written up in
+  `docs/character-file-format.md`, for Runetable.
+
 ## v0.50.14: the portrait cropper, and a right click on a card read large
 
 - `components/image-cropper` is rebuilt, still without a library: the picture fills the screen, shaded past the crop and

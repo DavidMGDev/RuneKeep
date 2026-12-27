@@ -24,7 +24,7 @@ const expansionFile = () =>
 describe('routeIncoming — a file can arrive at any moment', () => {
   it('offers to import a character when nothing is in progress', () => {
     const r = routeIncoming({ text: charFile(), location: 'idle', existingCharacterIds: [] });
-    expect(r).toEqual({ action: 'confirm-character', name: 'Aeliana', replaces: null });
+    expect(r).toEqual({ action: 'confirm-character', name: 'Aeliana', replaces: null, needs: [] });
   });
 
   it('warns when the character would replace one already on the roster', () => {

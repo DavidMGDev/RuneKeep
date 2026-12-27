@@ -16,6 +16,7 @@
  * This module is pure; the filesystem/share lives in the stores.
  */
 import { type CharacterFile, parseCharacterFile, serializeCharacterFile } from './character-file';
+import type { CharacterBundle } from './character-bundle';
 import { type Expansion, type LibraryCard, validateExpansion } from './library';
 
 export const RKP_VERSION = 1;
@@ -34,7 +35,8 @@ export interface RkpEnvelope {
 const isEnvelope = (f: unknown): f is RkpEnvelope['format'] => f === 'rkp' || f === 'rune';
 
 export type RkpContent =
-  | { kind: 'character'; payload: CharacterFile }
+  /** v0.50.15: a character may carry the packs it depends on, beside its payload. See `lib/character-bundle`. */
+  | ({ kind: 'character'; payload: CharacterFile } & Partial<CharacterBundle>)
   | { kind: 'card'; payload: LibraryCard }
   | { kind: 'expansion'; payload: Expansion };
 
@@ -43,6 +45,10 @@ export function serializeRkp(content: RkpContent): string {
   const payload = content.kind === 'character' ? JSON.parse(serializeCharacterFile(content.payload)) : content.payload;
   // See the header: the tag stays `rkp` so a v0.30 export still opens on a phone running v0.29.
   const env: RkpEnvelope = { format: 'rkp', rkpVersion: RKP_VERSION, kind: content.kind, payload };
+  // v0.50.15: additive fields beside the payload, which an older app never reads, so its files still open there.
+  if (content.kind === 'character' && content.expansionsEnabled) {
+    Object.assign(env, { expansions: content.expansions ?? [], expansionsEnabled: content.expansionsEnabled, expansionsUsed: content.expansionsUsed ?? [] });
+  }
   return JSON.stringify(env, null, 2);
 }
 
@@ -65,8 +71,21 @@ export function parseRkp(text: string): RkpContent {
     throw new Error('Not a RuneKeep (.rune) file.');
   }
   switch (env.kind) {
-    case 'character':
-      return { kind: 'character', payload: parseCharacterFile(JSON.stringify(env.payload)) };
+    case 'character': {
+      const payload = parseCharacterFile(JSON.stringify(env.payload));
+      const extra = env as RkpEnvelope & { expansions?: unknown; expansionsEnabled?: unknown; expansionsUsed?: unknown };
+      // A file from before v0.50.15 carries none of this, and is a character on its own as it always was.
+      if (!Array.isArray(extra.expansionsEnabled)) return { kind: 'character', payload };
+      const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+      return {
+        kind: 'character',
+        payload,
+        // Each pack goes through the same validator an expansion file does: this is the trust boundary.
+        expansions: Array.isArray(extra.expansions) ? extra.expansions.map((e) => validateExpansion(e)) : [],
+        expansionsEnabled: ids(extra.expansionsEnabled),
+        expansionsUsed: ids(extra.expansionsUsed),
+      };
+    }
     case 'card':
       return { kind: 'card', payload: validateCard(env.payload) };
     case 'expansion':

@@ -8,9 +8,12 @@
 import { Platform } from 'react-native';
 
 import { type CharacterFile, parseCharacterFile, serializeCharacterFile } from './character-file';
-import { embedCharacterImages } from './image-embed';
-import { canShareFiles, webShareFile } from './library-store';
-import { parseRkp, RUNE_EXT, serializeRkp } from './rkp';
+import { bundleFor, packsToInstall } from './character-bundle';
+import { embedCharacterImages, embedExpansionImages } from './image-embed';
+import type { Expansion } from './library';
+import { exportRkp, listExpansions, saveExpansion } from './library-store';
+import { afterShare } from './pack-version';
+import { parseRkp } from './rkp';
 import { forgetNotes } from './table-notes-store';
 import { webAnnounce, webGet, webSet } from './web-store';
 
@@ -200,31 +203,6 @@ export async function deleteCharacter(id: string): Promise<void> {
  * browser rather than behind a `file://` that means nothing elsewhere.
  */
 export async function exportCharacter(file: CharacterFile): Promise<void> {
-  const safe = file.name.replace(/[^\w-]+/g, '_').slice(0, 40) || 'character';
-  if (Platform.OS === 'web') {
-    const text = serializeRkp({ kind: 'character', payload: file });
-    // v0.32.0: a phone browser can hand this straight to another app; a desktop can only save it.
-    if (canShareFiles()) {
-      try {
-        await navigator.share({ files: [webShareFile(text, `${safe}.${RUNE_EXT}`)], title: file.name });
-        return;
-      } catch (e) {
-        if ((e as { name?: string })?.name === 'AbortError') return; // cancelled, not failed
-      }
-    }
-    const a = document.createElement('a');
-    // v0.35.2 (owner): NOT `application/json`. Chrome on Android renames a download to match its MIME
-    // type, so a `.rune` arrived on the phone as `.rune.json` and stopped being a RuneKeep file. An
-    // opaque type leaves the name we chose alone.
-    a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
-    a.download = `${safe}.${RUNE_EXT}`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    return;
-  }
-  const { File, Paths } = fs();
-  const out = new File(Paths.cache, `${safe}.${RUNE_EXT}`);
-  if (out.exists) out.delete();
   // v0.22.0: history travels WITH the file (owner). A shared character carries its whole story, so
   // a friend importing it — or you restoring your own backup — gets the timeline too, not just the
   // final state. Characters are never shared over NFC (only cards are), so the ~60KB tag ceiling
@@ -232,23 +210,35 @@ export async function exportCharacter(file: CharacterFile): Promise<void> {
   // v0.23.0: the portrait and every custom card image travel WITH the file. The picker only ever
   // gave us a `file://` into this app's cache, which means nothing on the recipient's phone, so a
   // shared character used to arrive with blank art and no indication anything was missing.
-  const withArt = await embedCharacterImages(file);
-  out.write(serializeRkp({ kind: 'character', payload: withArt }));
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const Sharing = require('expo-sharing') as typeof import('expo-sharing');
-  await Sharing.shareAsync(out.uri, { mimeType: 'application/octet-stream', dialogTitle: `Share ${file.name}` });
+  // (A browser's images are already data, so embedding is a no-op there.)
+  const withArt = Platform.OS === 'web' ? file : await embedCharacterImages(file);
+  // v0.50.15 (owner): the packs it depends on travel whole, stamped the way sharing a pack stamps them.
+  const bundle = bundleFor(file, await listExpansions());
+  const stamped = bundle.expansions.map(afterShare);
+  const packed = await Promise.all(stamped.map(embedExpansionImages));
+  // exportRkp shares (phone browser), downloads (desktop browser) or opens the share sheet (app).
+  await exportRkp({ kind: 'character', payload: withArt, ...bundle, expansions: packed }, file.name);
+  // Recorded only after the file left, so a failed write does not claim a version.
+  for (const e of stamped) await saveExpansion(e);
 }
+
+/** A picked character file and the packs it carried (v0.50.15; none for an older file). */
+export interface PickedCharacter { file: CharacterFile; expansions: Expansion[] }
 
 /** Read a character from text — accepts both the new `.rkp` envelope and a legacy bare CharacterFile JSON. */
 export function readCharacterText(text: string): CharacterFile {
+  return readPickedText(text).file;
+}
+
+function readPickedText(text: string): PickedCharacter {
   try {
     const content = parseRkp(text);
-    if (content.kind === 'character') return content.payload;
+    if (content.kind === 'character') return { file: content.payload, expansions: content.expansions ?? [] };
     throw new Error(`That file is a ${content.kind}, not a character.`);
   } catch (e) {
     // Not an rkp envelope — fall back to the legacy `.runekeep.json` (bare CharacterFile) format.
     if (e instanceof Error && /not a character/i.test(e.message)) throw e;
-    return parseCharacterFile(text);
+    return { file: parseCharacterFile(text), expansions: [] };
   }
 }
 
@@ -262,11 +252,16 @@ export function readCharacterText(text: string): CharacterFile {
  * hands the picked file back as a `File` object rather than a path, which is all the difference
  * amounted to.
  */
-export async function importCharacter(): Promise<CharacterFile | null> {
+export async function importCharacter(allowPacks: (packs: Expansion[], name: string) => Promise<boolean>): Promise<CharacterFile | null> {
   const picked = await pickCharacterFiles(false);
   if (!picked?.length) return null;
-  await saveCharacter(picked[0]);
-  return picked[0];
+  const { file, expansions } = picked[0];
+  // v0.50.15 (owner): the packs it depends on come in with it, or the character does not come in at all.
+  const needs = packsToInstall(expansions, await listExpansions());
+  if (needs.length && !(await allowPacks(needs, file.name))) return null;
+  for (const e of needs) await saveExpansion(e);
+  await saveCharacter(file);
+  return file;
 }
 
 /**
@@ -279,20 +274,20 @@ export async function importCharacter(): Promise<CharacterFile | null> {
  * A file that cannot be read is skipped rather than failing the whole batch: one damaged sheet in a
  * selection of five should not cost the other four. The caller is told how many arrived.
  */
-export async function pickCharacterFiles(multiple = true): Promise<CharacterFile[] | null> {
+export async function pickCharacterFiles(multiple = true): Promise<PickedCharacter[] | null> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const DocumentPicker = require('expo-document-picker') as typeof import('expo-document-picker');
   // accept any file (.rune has no registered MIME) and validate by content
   const res = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple });
   if (res.canceled || !res.assets.length) return null;
-  const out: CharacterFile[] = [];
+  const out: PickedCharacter[] = [];
   let firstError: unknown = null;
   for (const a of res.assets) {
     const asset = a as { uri: string; file?: { text: () => Promise<string> } };
     try {
       // `fetch` covers the blob: URL a browser gives when the asset carries no File handle.
       const text = Platform.OS === 'web' ? (asset.file ? await asset.file.text() : await (await fetch(asset.uri)).text()) : new (fs().File)(asset.uri).textSync();
-      out.push(readCharacterText(text));
+      out.push(readPickedText(text));
     } catch (e) {
       firstError ??= e;
     }

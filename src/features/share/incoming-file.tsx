@@ -7,7 +7,8 @@ import { PopupDialog } from '@/components/popup-dialog';
 import { showToast } from '@/components/toast';
 import { listCharacters, saveCharacter } from '@/lib/character-store';
 import { isFilePayload, subscribeIncomingUrl, takeIncomingUrl } from '@/lib/incoming-url';
-import { saveExpansion } from '@/lib/library-store';
+import { listExpansions, saveExpansion } from '@/lib/library-store';
+import { packNeedLine } from '@/lib/character-bundle';
 import { parseRkp } from '@/lib/rkp';
 import { type AppLocation, type RouteOutcome, routeIncoming } from '@/lib/rkp-route';
 
@@ -114,7 +115,7 @@ export function IncomingFileGate() {
 
   const decide = useCallback(async (text: string, at: AppLocation) => {
     const ids = (await listCharacters()).map((c) => c.id);
-    const outcome = routeIncoming({ text, location: at, existingCharacterIds: ids });
+    const outcome = routeIncoming({ text, location: at, existingCharacterIds: ids, installed: await listExpansions() });
     setParked(outcome.action === 'defer' ? text : null);
     setIncoming({ text, outcome });
   }, []);
@@ -185,17 +186,19 @@ export function IncomingFileGate() {
         <PopupDialog
           title={outcome.replaces ? 'Replace this character?' : 'Import this character?'}
           body={
-            outcome.replaces
+            (outcome.replaces
               ? `${outcome.name} is already on your roster. Importing this file replaces that copy, and anything you have done to it since is lost.`
-              : `${outcome.name} will be added to your roster.`
+              : `${outcome.name} will be added to your roster.`) + (outcome.needs.length ? ` ${packNeedLine(outcome.name, outcome.needs)}` : '')
           }
-          confirmLabel={outcome.replaces ? 'Replace' : 'Import'}
+          confirmLabel={outcome.replaces ? 'Replace' : outcome.needs.length ? 'Import both' : 'Import'}
           destructive={!!outcome.replaces}
           onConfirm={() => {
             void (async () => {
               try {
                 const parsed = parseRkp(text);
                 if (parsed.kind === 'character') {
+                  // The packs first: a character saved without them would point at cards that are not here.
+                  for (const e of outcome.needs) await saveExpansion(e);
                   await saveCharacter(parsed.payload);
                   showToast(`${outcome.name} added to your roster`, 'success');
                   router.push('/characters' as Href);

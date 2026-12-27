@@ -25,6 +25,7 @@ import { RuneButton } from '@/components/rune-button';
 import { classColor } from '@/constants/identity';
 import { DmType, Body, Display, DmRune } from '@/constants/theme';
 import { type CharacterFile, classLabel } from '@/lib/character-file';
+import { usePackPrompt } from '@/features/share/use-pack-prompt';
 import { importCharacter, listCharacters } from '@/lib/character-store';
 import { initialVitals } from '@/lib/dm-vitals';
 import { type DmIdentity } from '@/lib/dm-identity';
@@ -151,8 +152,9 @@ export function PartyEditorScreen({ partyId }: { /** The DM screen's port says w
     commit({ ...party, name: idn.name, description: idn.description, color: idn.color ?? party.color, imageUri: idn.imageUri });
   }, [party, commit]);
 
+  const { ask: askPacks, dialog: packDialog } = usePackPrompt(true);
   const onImport = useCallback(async () => {
-    const imported = await importCharacter();
+    const imported = await importCharacter(askPacks);
     if (imported && party) {
       const all = await listCharacters();
       setRoster(all);
@@ -160,7 +162,7 @@ export function PartyEditorScreen({ partyId }: { /** The DM screen's port says w
       commit(addMembers(party, [{ charId: f.id, vitals: initialVitals(f) }]));
       setPicking(false);
     }
-  }, [party, commit]);
+  }, [party, commit, askPacks]);
 
   if (!party) return <LoadingScreen dm label="Reading the party" />;
 
@@ -240,6 +242,7 @@ export function PartyEditorScreen({ partyId }: { /** The DM screen's port says w
       ) : null}
 
 
+      {packDialog}
     </AppScreen>
   );
 }
